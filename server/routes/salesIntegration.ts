@@ -137,6 +137,19 @@ async function invoicePreview(req: AuthRequest, id: string) {
       ),
     );
   }
+  const roundOff = amounts.roundOffPaise;
+  if (roundOff) {
+    if (!map.roundOffLedgerId) fail("Round Off mapping is missing");
+    // Rounded up: customer owes more, so credit round-off; rounded down: debit it.
+    lines.push(
+      line(
+        map.roundOffLedgerId,
+        roundOff < 0 ? -roundOff : 0,
+        roundOff > 0 ? roundOff : 0,
+        "Round off",
+      ),
+    );
+  }
   lines.unshift(
     line(receivable._id, amounts.totalPaise, 0, "Customer receivable"),
   );
@@ -146,8 +159,9 @@ async function invoicePreview(req: AuthRequest, id: string) {
     financialYear: ctx.fy,
     accountingPeriod: ctx.period,
     lines,
-    totalDebitPaise: amounts.totalPaise,
-    totalCreditPaise: amounts.productPaise + amounts.servicePaise,
+    totalDebitPaise: amounts.totalPaise + Math.max(-roundOff, 0),
+    totalCreditPaise:
+      amounts.productPaise + amounts.servicePaise + Math.max(roundOff, 0),
     sourceValues: amounts,
     blocked: false,
   };

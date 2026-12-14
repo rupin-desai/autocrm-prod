@@ -27,6 +27,7 @@ import {
 } from "./utils/notifications";
 import { logActivity } from "./utils/activityLogger";
 import { User } from "./models/User";
+import { roundInvoiceTotal } from "./salesIntegrationLogic";
 import {
   authenticateUser,
   createUser,
@@ -2488,10 +2489,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       // Fetch from User model (current employees), not Employee model (legacy/seed data)
       // Explicitly select only safe fields and exclude passwordHash for security
-      const handlers = await User.find({
-        role: "Service Staff",
-        isActive: true,
-      })
+      // ?all=1 lists every active staff member (e.g. sales person on invoices).
+      const handlers = await User.find(
+        req.query.all
+          ? { isActive: true }
+          : { role: "Service Staff", isActive: true },
+      )
         .select(
           "_id employeeId name role mobileNumber email department isActive",
         )
@@ -7338,6 +7341,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           taxRate = 18,
           notes,
           terms,
+          salesPersonId,
+          labourId,
         } = req.body;
 
         // Fetch service visit
@@ -7461,8 +7466,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
 
         // Calculate total (tax is already included in item totals via per-item GST)
-        const totalAmount = subtotal - discountAmount;
+        const { totalAmount, roundOff } = roundInvoiceTotal(
+          subtotal - discountAmount,
+        );
         const taxAmount = 0;
+
+        const staffName = async (id: any) => {
+          if (!id) return undefined;
+          if (!/^[0-9a-f]{24}$/i.test(String(id))) {
+            throw Object.assign(new Error("Invalid staff id"), {
+              statusCode: 400,
+            });
+          }
+          const staff: any = await User.findById(id).select("name").lean();
+          if (!staff) {
+            throw Object.assign(new Error("Selected staff member not found"), {
+              statusCode: 400,
+            });
+          }
+          return staff.name as string;
+        };
+        const salesPersonName = await staffName(salesPersonId);
+        const labourName = await staffName(labourId);
         const customerMobile = String(customer.mobileNumber || "").trim();
         const hasUsablePhone =
           customerMobile.length >= 10 && customerMobile !== "0000000000";
@@ -7495,8 +7520,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           couponId,
           taxRate,
           taxAmount,
+          roundOff,
           totalAmount,
           dueAmount: totalAmount,
+          salesPersonId: salesPersonId || undefined,
+          salesPersonName,
+          labourId: labourId || undefined,
+          labourName,
           createdBy: userId,
           status: "pending_approval",
           notes,
@@ -7676,6 +7706,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             dueDate: invoice.dueDate,
             customerDetails: invoice.customerDetails,
             vehicleDetails: invoice.vehicleDetails || [],
+            salesPersonName: invoice.salesPersonName,
+            labourName: invoice.labourName,
+            roundOff: invoice.roundOff,
             items: invoice.items.map((item: any) => ({
               name: item.name,
               hsnNumber: item.productId
@@ -8096,6 +8129,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             dueDate: invoice.dueDate,
             customerDetails: invoice.customerDetails,
             vehicleDetails: invoice.vehicleDetails || [],
+            salesPersonName: invoice.salesPersonName,
+            labourName: invoice.labourName,
+            roundOff: invoice.roundOff,
             items: invoice.items.map((item: any) => {
               const hsnValue = item.productId
                 ? hsnMap.get(item.productId.toString())
@@ -8283,6 +8319,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           dueDate: invoice.dueDate,
           customerDetails: invoice.customerDetails,
           vehicleDetails: invoice.vehicleDetails || [],
+          salesPersonName: invoice.salesPersonName,
+          labourName: invoice.labourName,
+          roundOff: invoice.roundOff,
           items: invoice.items.map((item: any) => ({
             name: item.name,
             hsnNumber: item.productId

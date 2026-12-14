@@ -6,6 +6,7 @@ import { Product } from "../models/Product";
 import { RegistrationCustomer } from "../models/RegistrationCustomer";
 import { RegistrationVehicle } from "../models/RegistrationVehicle";
 import { ServiceVisit } from "../models/ServiceVisit";
+import { roundInvoiceTotal } from "../salesIntegrationLogic";
 import { findLiveVisitInvoice } from "../services/serviceVisitParts";
 import { requireAuth, requirePermission } from "../middleware";
 import { insertQuotationSchema, updateQuotationSchema } from "../schemas";
@@ -441,6 +442,7 @@ export function registerQuotationRoutes(app: Express) {
         }
 
         const subtotal = round2(items.reduce((sum, i) => sum + i.total, 0));
+        const { totalAmount, roundOff } = roundInvoiceTotal(subtotal);
 
         const invoice = new Invoice({
           invoiceNumber: await nextDocumentNumber("INV", "invoice"),
@@ -487,8 +489,9 @@ export function registerQuotationRoutes(app: Express) {
           discountAmount: 0,
           taxRate: 0,
           taxAmount: 0,
-          totalAmount: subtotal,
-          dueAmount: subtotal,
+          roundOff,
+          totalAmount,
+          dueAmount: totalAmount,
           createdBy: user.userId,
           status: "pending_approval",
           notes: `Converted from quotation ${quotation.quotationNumber}`,

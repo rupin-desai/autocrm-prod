@@ -19,6 +19,7 @@ const fields = [
   ["cardClearingLedgerId", "Card Clearing"],
   ["netBankingClearingLedgerId", "Net Banking Clearing"],
   ["chequeClearingLedgerId", "Cheque Clearing"],
+  ["roundOffLedgerId", "Round Off"],
 ] as const;
 export default function SalesAccountingMappings() {
   const { toast } = useToast();

@@ -1,5 +1,12 @@
 import { rupeesToPaise } from "./accountingMoney";
 
+// Bill rounds to whole rupees: paise below 50 go down, 50 and above go up.
+export function roundInvoiceTotal(raw: number) {
+  const rawPaise = Math.round(raw * 100);
+  const totalPaise = Math.round(rawPaise / 100) * 100;
+  return { totalAmount: totalPaise / 100, roundOff: (totalPaise - rawPaise) / 100 };
+}
+
 export function invoiceStoredAmounts(invoice: any) {
   // Recalculate accounting values from invoice lines instead of trusting
   // denormalized totals stored on the invoice document.
@@ -39,10 +46,14 @@ export function invoiceStoredAmounts(invoice: any) {
   const invoiceTotal = rupeesToPaise(
     Number(invoice.totalAmount || 0).toFixed(2),
   );
-  // The persisted invoice total must equal line totals after discount;
-  // otherwise the invoice is unsafe to post into accounting.
+  // Round-off can be negative, which rupeesToPaise rejects.
+  const roundOffPaise = Math.round(Number(invoice.roundOff || 0) * 100);
+  // The persisted invoice total must equal line totals after discount and
+  // round-off; otherwise the invoice is unsafe to post into accounting.
   if (
-    total - rupeesToPaise(Number(invoice.discountAmount || 0).toFixed(2)) !==
+    total -
+      rupeesToPaise(Number(invoice.discountAmount || 0).toFixed(2)) +
+      roundOffPaise !==
     invoiceTotal
   )
     return {
@@ -55,5 +66,6 @@ export function invoiceStoredAmounts(invoice: any) {
     gstPaise: gst,
     productPaise: product,
     servicePaise: service,
+    roundOffPaise,
   } as const;
 }

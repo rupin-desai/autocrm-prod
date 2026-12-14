@@ -74,6 +74,8 @@ const invoiceFormSchema = z.object({
   couponCode: z.string().optional(),
   notes: z.string().optional(),
   terms: z.string().optional(),
+  salesPersonId: z.string().optional(),
+  labourId: z.string().optional(),
 });
 
 type InvoiceFormValues = z.infer<typeof invoiceFormSchema>;
@@ -124,8 +126,27 @@ export function InvoiceGenerationDialog({
       couponCode: "",
       notes: "",
       terms: "Payment due within 30 days",
+      salesPersonId: "",
+      labourId: "",
     },
   });
+
+  const { data: allStaff = [] } = useQuery<any[]>({
+    queryKey: ["/api/service-handlers?all=1"],
+    enabled: open,
+  });
+  const { data: serviceStaff = [] } = useQuery<any[]>({
+    queryKey: ["/api/service-handlers"],
+    enabled: open,
+  });
+
+  // Labour defaults to the visit's first service handler.
+  useEffect(() => {
+    const first = serviceVisit?.handlerIds?.[0];
+    if (first && !form.getValues("labourId")) {
+      form.setValue("labourId", String(first._id || first));
+    }
+  }, [serviceVisit?._id]);
 
   const activeProductSearch =
     Object.values(productSearchQueries)
@@ -551,6 +572,11 @@ export function InvoiceGenerationDialog({
       );
     });
   };
+
+  // Mirrors server roundInvoiceTotal: below .50 rounds down, .50 and up rounds up.
+  const rawPaise = Math.round(calculatedTotals.total * 100);
+  const grandTotal = Math.round(rawPaise / 100);
+  const roundOff = (grandTotal * 100 - rawPaise) / 100;
 
   const onSubmit = (data: InvoiceFormValues) => {
     createInvoiceMutation.mutate(data);
@@ -1335,11 +1361,21 @@ export function InvoiceGenerationDialog({
                       </div>
                     )}
 
+                    {roundOff !== 0 && (
+                      <div className="flex justify-between">
+                        <span>Round Off:</span>
+                        <span data-testid="text-round-off">
+                          {roundOff > 0 ? "+" : "-"}
+                          {Math.abs(roundOff).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="border-t border-border pt-3 mt-3">
                       <div className="flex justify-between text-xl font-bold">
                         <span>Grand Total:</span>
                         <span data-testid="text-grand-total">
-                          ₹{calculatedTotals.total.toLocaleString()}
+                          ₹{grandTotal.toLocaleString()}
                         </span>
                       </div>
                     </div>
@@ -1356,6 +1392,46 @@ export function InvoiceGenerationDialog({
             <Card>
               <CardContent className="pt-6">
                 <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {(
+                      [
+                        ["salesPersonId", "Sales Person", allStaff],
+                        ["labourId", "Labour", serviceStaff],
+                      ] as const
+                    ).map(([name, label, staff]) => (
+                      <FormField
+                        key={name}
+                        control={form.control}
+                        name={name}
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{label}</FormLabel>
+                            <Select
+                              value={field.value || "none"}
+                              onValueChange={(v) =>
+                                field.onChange(v === "none" ? "" : v)
+                              }
+                            >
+                              <FormControl>
+                                <SelectTrigger data-testid={`select-${name}`}>
+                                  <SelectValue placeholder={`Select ${label}`} />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="none">None</SelectItem>
+                                {staff.map((s: any) => (
+                                  <SelectItem key={s._id} value={String(s._id)}>
+                                    {s.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </FormItem>
+                        )}
+                      />
+                    ))}
+                  </div>
+
                   <FormField
                     control={form.control}
                     name="notes"

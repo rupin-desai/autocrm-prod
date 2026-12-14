@@ -52,6 +52,10 @@ const salesAccountingMappingSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "LedgerAccount",
     },
+    roundOffLedgerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "LedgerAccount",
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

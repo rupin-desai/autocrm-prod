@@ -58,12 +58,15 @@ interface InvoiceData {
   discountAmount?: number;
   taxRate?: number;
   taxAmount?: number;
+  roundOff?: number;
   totalAmount: number;
   paidAmount?: number;
   dueAmount: number;
   notes?: string;
   terms?: string;
   showGstBreakup?: boolean;
+  salesPersonName?: string;
+  labourName?: string;
 }
 
 function formatInvoiceDate(value?: Date): string {
@@ -199,6 +202,20 @@ export async function generateInvoicePDF(
           .fillColor("#0a8754")
           .text("✓ Verified Customer", 50, yPosition, { width: 280 });
         doc.fillColor("#000");
+        yPosition += 15;
+      }
+
+      if (invoiceData.salesPersonName) {
+        doc.text(`Sales Person: ${invoiceData.salesPersonName}`, 50, yPosition, {
+          width: 280,
+        });
+        yPosition += 15;
+      }
+
+      if (invoiceData.labourName) {
+        doc.text(`Labour: ${invoiceData.labourName}`, 50, yPosition, {
+          width: 280,
+        });
         yPosition += 15;
       }
 
@@ -425,7 +442,7 @@ export async function generateInvoicePDF(
 
       doc.fontSize(10).font("Helvetica");
       doc.text("Subtotal:", 350, yPosition);
-      doc.text(`Rs. ${invoiceData.subtotal.toFixed(0)}`, 430, yPosition, {
+      doc.text(`Rs. ${invoiceData.subtotal.toFixed(2)}`, 430, yPosition, {
         width: 100,
         align: "right",
       });
@@ -441,7 +458,19 @@ export async function generateInvoicePDF(
         }
         doc.text(discountText, 350, yPosition);
         doc.text(
-          `-Rs. ${invoiceData.discountAmount.toFixed(0)}`,
+          `-Rs. ${invoiceData.discountAmount.toFixed(2)}`,
+          430,
+          yPosition,
+          { width: 100, align: "right" },
+        );
+        yPosition += 20;
+      }
+
+      if (invoiceData.roundOff) {
+        const sign = invoiceData.roundOff > 0 ? "+" : "-";
+        doc.text("Round Off:", 350, yPosition);
+        doc.text(
+          `${sign}${Math.abs(invoiceData.roundOff).toFixed(2)}`,
           430,
           yPosition,
           { width: 100, align: "right" },

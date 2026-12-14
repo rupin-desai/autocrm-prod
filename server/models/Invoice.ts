@@ -133,6 +133,9 @@ const invoiceSchema = new mongoose.Schema(
     taxRate: { type: Number, default: 18 }, // GST percentage
     taxAmount: { type: Number, required: true },
 
+    // Whole-rupee rounding applied to the total (e.g. -0.40); default 0 for old bills.
+    roundOff: { type: Number, default: 0 },
+
     // Total
     totalAmount: { type: Number, required: true },
 
@@ -175,6 +178,11 @@ const invoiceSchema = new mongoose.Schema(
       required: true,
     },
     salesExecutiveId: { type: mongoose.Schema.Types.ObjectId, ref: "Employee" },
+    // Printed under Bill To; names are snapshots like customerDetails.
+    salesPersonId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    salesPersonName: { type: String },
+    labourId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    labourName: { type: String },
 
     // Notifications
     notificationsSent: {

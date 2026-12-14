@@ -32,6 +32,7 @@ const mappingFields = [
   "cardClearingLedgerId",
   "netBankingClearingLedgerId",
   "chequeClearingLedgerId",
+  "roundOffLedgerId",
 ];
 const ownershipModels: Record<string, any> = {
   RegistrationCustomer,

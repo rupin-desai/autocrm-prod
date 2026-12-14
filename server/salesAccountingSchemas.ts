@@ -13,4 +13,5 @@ export const salesAccountingMappingSchema = z.object({
   cardClearingLedgerId: id.nullable().optional(),
   netBankingClearingLedgerId: id.nullable().optional(),
   chequeClearingLedgerId: id.nullable().optional(),
+  roundOffLedgerId: id.nullable().optional(),
 });

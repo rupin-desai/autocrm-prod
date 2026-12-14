@@ -30,5 +30,10 @@ export function validateSalesMappingClassification(
     ledgerType !== "bank"
   )
     return `${field} must use a bank ledger`;
+  if (
+    field === "roundOffLedgerId" &&
+    !["income", "expenses"].includes(rootCategory)
+  )
+    return "Round Off must use an income or expense ledger";
   return null;
 }
