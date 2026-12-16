@@ -7721,6 +7721,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               hasGst: item.hasGst,
               gstPercentage: item.gstPercentage,
               gstAmount: item.gstAmount,
+              isLabourCharge: item.isLabourCharge,
             })),
             subtotal: invoice.subtotal,
             discountType: invoice.discountType,
@@ -8149,6 +8150,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 hasGst: item.hasGst,
                 gstPercentage: item.gstPercentage,
                 gstAmount: item.gstAmount,
+                isLabourCharge: item.isLabourCharge,
               };
             }),
             subtotal: invoice.subtotal,
@@ -8334,6 +8336,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             hasGst: item.hasGst,
             gstPercentage: item.gstPercentage,
             gstAmount: item.gstAmount,
+            isLabourCharge: item.isLabourCharge,
           })),
           subtotal: invoice.subtotal,
           discountType: invoice.discountType,

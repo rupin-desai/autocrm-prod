@@ -8,6 +8,7 @@ import { registerInquiryRoutes } from "./inquiries";
 import { registerWarrantyClaimRoutes } from "./warrantyClaims";
 import { registerQuotationRoutes } from "./quotations";
 import { registerWebsiteRoutes } from "./website";
+import { registerInvoiceSettingsRoutes } from "./invoiceSettings";
 import { registerDashboardPeriodRoutes } from "./dashboardPeriod";
 import { registerBarcodeInventoryRoutes } from "./barcodeInventory";
 import { registerAccountingFoundationRoutes } from "./accountingFoundation";
@@ -31,6 +32,7 @@ export function registerV2Routes(app: Express) {
   registerWarrantyClaimRoutes(app);
   registerQuotationRoutes(app);
   registerWebsiteRoutes(app);
+  registerInvoiceSettingsRoutes(app);
   registerDashboardPeriodRoutes(app);
   registerBarcodeInventoryRoutes(app);
   registerAccountingFoundationRoutes(app);

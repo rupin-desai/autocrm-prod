@@ -1,6 +1,8 @@
 import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
+import { Product } from "../models/Product";
+import { getInvoiceBankDetails } from "../models/InvoiceBankDetails";
 
 interface CustomerDetails {
   referenceCode?: string;
@@ -48,6 +50,8 @@ interface InvoiceData {
     quantity: number;
     unitPrice: number;
     total: number;
+    productId?: string | null;
+    isLabourCharge?: boolean;
     hasGst?: boolean;
     gstPercentage?: number;
     gstAmount?: number;
@@ -64,9 +68,78 @@ interface InvoiceData {
   dueAmount: number;
   notes?: string;
   terms?: string;
-  showGstBreakup?: boolean;
   salesPersonName?: string;
   labourName?: string;
+}
+
+const SELLER = {
+  name: "MAULI CAR WORLD",
+  lines: [
+    "PLOT NO-14, OPP PROZONE MALL",
+    "CIDCO N-1, CHHATRAPATI SAMBHAJINAGAR",
+    "PIN-431001",
+    "CONTACT-9422477272/8766039292",
+    "EMAIL : MAULICARWORLD7272@GMAIL.COM",
+  ],
+};
+
+// Edited by an Admin under Settings > Invoice bank details.
+const bankLines = (bank: any) =>
+  [
+    `A/C HOLDER NAME: ${bank.accountHolder}`,
+    `BANK NAME: ${bank.bankName}`,
+    bank.accountNumber ? `A/C NO: ${bank.accountNumber}` : "",
+    bank.branch ? `BRANCH: ${bank.branch}` : "",
+    `IFSC CODE: ${bank.ifsc}`,
+  ].filter(Boolean);
+
+const STANDARD_TERMS = [
+  "All goods once sold will not be taken back or exchanged.",
+  "Advance payment is non-refundable.",
+  "Fitting charges for the replacement item shall be borne by the customer.",
+];
+
+const ONES = [
+  "", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
+  "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN",
+  "SEVENTEEN", "EIGHTEEN", "NINETEEN",
+];
+const TENS = [
+  "", "", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY",
+  "NINETY",
+];
+
+// Indian numbering: crore, lakh, thousand, hundred.
+function words(n: number): string {
+  if (n < 20) return ONES[n];
+  if (n < 100) return [TENS[Math.floor(n / 10)], ONES[n % 10]].filter(Boolean).join(" ");
+  const [size, name] = (
+    [[1e7, "CRORE"], [1e5, "LAKH"], [1000, "THOUSAND"], [100, "HUNDRED"]] as const
+  ).find(([value]) => n >= value)!;
+  return [words(Math.floor(n / size)), name, words(n % size)].filter(Boolean).join(" ");
+}
+
+export function amountInWords(amount: number): string {
+  const paise = Math.round(amount * 100);
+  const rupees = Math.floor(paise / 100);
+  const rest = paise % 100;
+  return `INR ${words(rupees) || "ZERO"} RUPEES${rest ? ` AND ${words(rest)} PAISE` : ""} ONLY.`;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const money = (n: number) =>
+  Number.isInteger(round2(n)) ? String(round2(n)) : round2(n).toFixed(2);
+
+// Callers that pass the saved invoice have productId but no HSN code.
+async function hsnByProduct(items: InvoiceData["items"]) {
+  const ids = items
+    .filter((item) => !item.hsnNumber && /^[0-9a-f]{24}$/i.test(item.productId || ""))
+    .map((item) => item.productId);
+  if (!ids.length) return new Map<string, string>();
+  const products: any[] = await Product.find({ _id: { $in: ids } })
+    .select("hsnNumber")
+    .lean();
+  return new Map<string, string>(products.map((p) => [String(p._id), p.hsnNumber]));
 }
 
 function formatInvoiceDate(value?: Date): string {
@@ -84,6 +157,9 @@ function formatInvoiceDate(value?: Date): string {
 export async function generateInvoicePDF(
   invoiceData: InvoiceData,
 ): Promise<string> {
+  const hsn = await hsnByProduct(invoiceData.items);
+  const bank = await getInvoiceBankDetails();
+
   return new Promise((resolve, reject) => {
     try {
       const pdfDir = path.join(process.cwd(), "invoices");
@@ -98,458 +174,201 @@ export async function generateInvoicePDF(
         "attached_assets",
         "image_1760164042662.png",
       );
-      const showGstColumns = invoiceData.showGstBreakup === true;
 
-      const doc = new PDFDocument({ margin: 50 });
+      const doc = new PDFDocument({ size: "A4", margin: 40 });
       const stream = fs.createWriteStream(filepath);
-
+      stream.on("finish", () => resolve(filepath));
+      stream.on("error", reject);
       doc.pipe(stream);
 
+      const left = 40;
+      const width = 515;
+      const bottom = 800;
+      let y = 40;
+
+      const ensure = (height: number) => {
+        if (y + height <= bottom) return false;
+        doc.addPage();
+        y = 40;
+        return true;
+      };
+
+      type Cell = [text: string, width: number, align?: "left" | "center" | "right"];
+      const rowHeight = (cells: Cell[]) =>
+        Math.max(...cells.map(([text, w]) => doc.heightOfString(text || " ", { width: w - 6 }))) + 5;
+      const row = (cells: Cell[], bold = false) => {
+        doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(8.5);
+        const height = rowHeight(cells);
+        let x = left;
+        for (const [text, w, align = "left"] of cells) {
+          doc.rect(x, y, w, height).stroke();
+          if (text) doc.text(text, x + 3, y + 3.5, { width: w - 6, align });
+          x += w;
+        }
+        y += height;
+      };
+      const line = (text: string, x: number, w: number, bold = false) => {
+        doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(8.5);
+        const height = doc.heightOfString(text, { width: w });
+        ensure(height);
+        doc.text(text, x, y, { width: w });
+        y += height + 1.5;
+      };
+
+      doc.lineWidth(0.6);
+      row([["Tax Invoice", width, "center"]], true);
+
+      // Seller block with logo
+      const headerTop = y;
+      y += 4;
+      line(SELLER.name, left + 4, 300, true);
+      SELLER.lines.forEach((text) => line(text, left + 4, 300));
       if (fs.existsSync(logoPath)) {
-        doc.image(logoPath, 50, 44, { fit: [60, 35] });
+        doc.image(logoPath, left + width - 130, headerTop + 5, { fit: [120, 68] });
       }
-      doc.fontSize(20).font("Helvetica-Bold").text("Mauli Car World", 120, 50);
-      doc.fontSize(10).font("Helvetica").text("Invoice", 50, 75);
+      y += 2;
+      doc.rect(left, headerTop, width, y - headerTop).stroke();
 
-      doc
-        .fontSize(16)
-        .font("Helvetica-Bold")
-        .text("INVOICE", 400, 50, { align: "right" });
-      doc
-        .fontSize(10)
-        .font("Helvetica")
-        .text(invoiceData.invoiceNumber, 400, 75, { align: "right" });
-
-      let yPosition = 120;
-
-      // Customer Details Section
-      doc.fontSize(12).font("Helvetica-Bold").text("Bill To:", 50, yPosition);
-      yPosition += 20;
-
+      // Bill To on the left, vehicle beside it, so a long bill still fits one page
+      const billTop = y;
+      y += 4;
       const customer = invoiceData.customerDetails;
-      doc
-        .fontSize(10)
-        .font("Helvetica-Bold")
-        .text(customer.fullName, 50, yPosition, { width: 280 });
-      yPosition += 18;
-
-      if (customer.referenceCode) {
-        doc
-          .fontSize(9)
-          .font("Helvetica")
-          .text(`Ref: ${customer.referenceCode}`, 50, yPosition, {
-            width: 280,
-          });
-        yPosition += 15;
-      }
-
-      doc
-        .fontSize(9)
-        .font("Helvetica")
-        .text(`Mobile: ${customer.mobileNumber}`, 50, yPosition, {
-          width: 280,
-        });
-      yPosition += 15;
-
-      if (customer.alternativeNumber) {
-        doc.text(`Alt Mobile: ${customer.alternativeNumber}`, 50, yPosition, {
-          width: 280,
-        });
-        yPosition += 15;
-      }
-
-      if (customer.email) {
-        doc.text(customer.email, 50, yPosition, { width: 280 });
-        yPosition += 15;
-      }
-
-      if (customer.address) {
-        const addressHeight = doc.heightOfString(customer.address, {
-          width: 280,
-        });
-        doc.text(customer.address, 50, yPosition, { width: 280 });
-        yPosition += Math.ceil(addressHeight) + 3;
-      }
-
-      const location = [
-        customer.city,
-        customer.taluka,
-        customer.district,
-        customer.state,
-      ]
+      const address = [customer.address, customer.city, customer.district, customer.pinCode]
         .filter(Boolean)
         .join(", ");
-      if (location) {
-        const locationHeight = doc.heightOfString(location, { width: 280 });
-        doc.text(location, 50, yPosition, { width: 280 });
-        yPosition += Math.ceil(locationHeight) + 3;
-      }
-
-      if (customer.pinCode) {
-        doc.text(`PIN: ${customer.pinCode}`, 50, yPosition, { width: 280 });
-        yPosition += 15;
-      }
-
-      if (customer.referralSource) {
-        doc.text(`Referral: ${customer.referralSource}`, 50, yPosition, {
-          width: 280,
-        });
-        yPosition += 15;
-      }
-
-      if (customer.isVerified) {
-        doc
-          .fillColor("#0a8754")
-          .text("✓ Verified Customer", 50, yPosition, { width: 280 });
-        doc.fillColor("#000");
-        yPosition += 15;
-      }
-
-      if (invoiceData.salesPersonName) {
-        doc.text(`Sales Person: ${invoiceData.salesPersonName}`, 50, yPosition, {
-          width: 280,
-        });
-        yPosition += 15;
-      }
-
-      if (invoiceData.labourName) {
-        doc.text(`Labour: ${invoiceData.labourName}`, 50, yPosition, {
-          width: 280,
-        });
-        yPosition += 15;
-      }
-
-      // Invoice Date Section (Right Side)
-      const invoiceDate = formatInvoiceDate(invoiceData.createdAt);
-      let rightYPos = 120;
-      doc
-        .fontSize(10)
-        .font("Helvetica-Bold")
-        .text("Invoice Date:", 400, rightYPos, { align: "right" });
-      rightYPos += 15;
-      doc
-        .font("Helvetica")
-        .text(invoiceDate, 400, rightYPos, { align: "right" });
-      rightYPos += 20;
-
-      if (invoiceData.dueDate) {
-        const dueDate = formatInvoiceDate(invoiceData.dueDate);
-        doc
-          .font("Helvetica-Bold")
-          .text("Due Date:", 400, rightYPos, { align: "right" });
-        rightYPos += 15;
-        doc.font("Helvetica").text(dueDate, 400, rightYPos, { align: "right" });
-        rightYPos += 20;
-      }
-
-      // Vehicle Details Section
-      yPosition += 10;
-      if (invoiceData.vehicleDetails && invoiceData.vehicleDetails.length > 0) {
-        doc
-          .fontSize(12)
-          .font("Helvetica-Bold")
-          .text("Vehicle Details:", 50, yPosition);
-        yPosition += 20;
-
-        invoiceData.vehicleDetails.forEach((vehicle, index) => {
-          if (invoiceData.vehicleDetails.length > 1) {
-            doc
-              .fontSize(10)
-              .font("Helvetica-Bold")
-              .text(`Vehicle ${index + 1}:`, 50, yPosition, { width: 280 });
-            yPosition += 15;
-          }
-
-          doc.fontSize(9).font("Helvetica");
-
-          if (vehicle.vehicleNumber) {
-            doc.text(`Number: ${vehicle.vehicleNumber}`, 60, yPosition, {
-              width: 270,
-            });
-            yPosition += 14;
-          }
-
-          if (vehicle.vehicleBrand || vehicle.vehicleModel) {
-            const brandModel = [
-              vehicle.vehicleBrand,
-              vehicle.vehicleModel,
-              vehicle.customModel,
-            ]
-              .filter(Boolean)
-              .join(" - ");
-            const modelHeight = doc.heightOfString(`Model: ${brandModel}`, {
-              width: 270,
-            });
-            doc.text(`Model: ${brandModel}`, 60, yPosition, { width: 270 });
-            yPosition += Math.ceil(modelHeight) + 2;
-          }
-
-          if (vehicle.variant) {
-            doc.text(`Variant: ${vehicle.variant}`, 60, yPosition, {
-              width: 270,
-            });
-            yPosition += 14;
-          }
-
-          if (vehicle.color) {
-            doc.text(`Color: ${vehicle.color}`, 60, yPosition, { width: 270 });
-            yPosition += 14;
-          }
-
-          if (vehicle.yearOfPurchase) {
-            doc.text(`Year: ${vehicle.yearOfPurchase}`, 60, yPosition, {
-              width: 270,
-            });
-            yPosition += 14;
-          }
-
-          if (vehicle.chassisNumber) {
-            doc.text(`Chassis: ${vehicle.chassisNumber}`, 60, yPosition, {
-              width: 270,
-            });
-            yPosition += 14;
-          }
-
-          if (vehicle.isNewVehicle !== undefined) {
-            doc.text(
-              `Condition: ${vehicle.isNewVehicle ? "New" : "Used"}`,
-              60,
-              yPosition,
-              { width: 270 },
-            );
-            yPosition += 14;
-          }
-
-          yPosition += 5;
-        });
-      }
-
-      yPosition = Math.max(yPosition + 20, rightYPos + 20);
-
-      doc.moveTo(50, yPosition).lineTo(550, yPosition).stroke();
-      yPosition += 20;
-
-      doc.fontSize(10).font("Helvetica-Bold");
-      doc.text("Product Name", 50, yPosition, { width: 130 });
-      doc.text("HSN", 190, yPosition, { width: 60, align: "left" });
-      doc.text("Qty", 255, yPosition, { width: 30, align: "right" });
-      doc.text("Unit", 295, yPosition, { width: 60, align: "right" });
-      if (showGstColumns) {
-        doc.text("GST %", 365, yPosition, { width: 45, align: "right" });
-        doc.text("GST Amt", 415, yPosition, { width: 55, align: "right" });
-        doc.text("Total", 475, yPosition, { width: 75, align: "right" });
-      } else {
-        doc.text("Total", 415, yPosition, { width: 135, align: "right" });
-      }
-
-      yPosition += 20;
-      doc.moveTo(50, yPosition).lineTo(550, yPosition).stroke();
-      yPosition += 15;
-
-      doc.font("Helvetica");
-
-      const sortedItems = [...invoiceData.items].sort((a, b) => {
-        if (a.hasGst && !b.hasGst) return -1;
-        if (!a.hasGst && b.hasGst) return 1;
-        return 0;
+      let x = left + 4;
+      const field = (label: string, value: unknown) => {
+        if (value) line(`${label}: ${value}`, x, 250);
+      };
+      line("BILL TO:", x, 250, true);
+      line(customer.fullName, x, 250, true);
+      field("INVOICE NO", invoiceData.invoiceNumber);
+      field("DATE", formatInvoiceDate(invoiceData.createdAt));
+      field("DUE DATE", formatInvoiceDate(invoiceData.dueDate));
+      field("MOBILE", customer.mobileNumber);
+      field("ADDRESS", address);
+      field("SALES PERSON", invoiceData.salesPersonName);
+      field("LABOUR", invoiceData.labourName);
+      const customerBottom = y;
+      y = billTop + 4;
+      x = left + 270;
+      (invoiceData.vehicleDetails || []).forEach((vehicle) => {
+        field("VEHICLE DETAILS", [vehicle.vehicleBrand, vehicle.vehicleModel].filter(Boolean).join("-"));
+        field("NUMBER", vehicle.vehicleNumber);
+        field("MODEL", vehicle.customModel);
+        field("VARIANT", vehicle.variant);
+        field("COLOUR", vehicle.color);
+        field("YEAR", vehicle.yearOfPurchase);
+        field("CHASSIS", vehicle.chassisNumber);
+        if (vehicle.isNewVehicle != null) field("CONDITION", vehicle.isNewVehicle ? "NEW" : "USED");
       });
+      y = Math.max(y, customerBottom);
+      doc.rect(left, billTop, width, y - billTop).stroke();
 
-      sortedItems.forEach((item) => {
-        const itemHeight = item.description ? 37 : 25;
-
-        if (yPosition + itemHeight > 700) {
-          doc.addPage();
-          yPosition = 50;
-
-          doc.fontSize(10).font("Helvetica-Bold");
-          doc.text("Product Name", 50, yPosition, { width: 130 });
-          doc.text("HSN", 190, yPosition, { width: 60, align: "left" });
-          doc.text("Qty", 255, yPosition, { width: 30, align: "right" });
-          doc.text("Unit", 295, yPosition, { width: 60, align: "right" });
-          if (showGstColumns) {
-            doc.text("GST %", 365, yPosition, { width: 45, align: "right" });
-            doc.text("GST Amt", 415, yPosition, { width: 55, align: "right" });
-            doc.text("Total", 475, yPosition, { width: 75, align: "right" });
-          } else {
-            doc.text("Total", 415, yPosition, { width: 135, align: "right" });
-          }
-          yPosition += 20;
-          doc.moveTo(50, yPosition).lineTo(550, yPosition).stroke();
-          yPosition += 15;
-          doc.font("Helvetica");
-        }
-
-        const displayHsn = item.hsnNumber || "-";
-        doc.fontSize(10).text(item.name, 50, yPosition, { width: 130 });
-        doc
-          .fontSize(9)
-          .text(displayHsn, 190, yPosition, { width: 60, align: "left" });
-        const itemYPosition = yPosition;
-
-        if (item.description) {
-          yPosition += 12;
-          doc
-            .fontSize(8)
-            .fillColor("#666")
-            .text(item.description, 50, yPosition, { width: 130 });
-          doc.fillColor("#000");
-        }
-
-        const lineAmountExclGst = item.hasGst
-          ? item.total - (item.gstAmount || 0)
-          : item.total;
-        const unitAmountExclGst =
-          item.quantity > 0
-            ? lineAmountExclGst / item.quantity
-            : lineAmountExclGst;
-        const gstRate = item.hasGst
-          ? `${Math.round(item.gstPercentage ?? 18)}%`
-          : "-";
-        const gstDisplay =
-          item.hasGst && item.gstAmount ? `${Math.round(item.gstAmount)}` : "-";
-
-        doc.fontSize(10).text(item.quantity.toString(), 255, itemYPosition, {
-          width: 30,
-          align: "right",
-        });
-        doc.text(Math.round(unitAmountExclGst).toString(), 295, itemYPosition, {
-          width: 60,
-          align: "right",
-        });
-        if (showGstColumns) {
-          doc.text(gstRate, 365, itemYPosition, { width: 45, align: "right" });
-          doc.text(gstDisplay, 415, itemYPosition, {
-            width: 55,
-            align: "right",
-          });
-          doc.text(Math.round(item.total).toString(), 475, itemYPosition, {
-            width: 75,
-            align: "right",
-          });
-        } else {
-          doc.text(Math.round(item.total).toString(), 415, itemYPosition, {
-            width: 135,
-            align: "right",
-          });
-        }
-
-        yPosition += item.description ? 25 : 25;
-      });
-
-      yPosition += 10;
-      doc.moveTo(50, yPosition).lineTo(550, yPosition).stroke();
-      yPosition += 20;
-
-      doc.fontSize(10).font("Helvetica");
-      doc.text("Subtotal:", 350, yPosition);
-      doc.text(`Rs. ${invoiceData.subtotal.toFixed(2)}`, 430, yPosition, {
-        width: 100,
-        align: "right",
-      });
-      yPosition += 20;
-
-      if (invoiceData.discountAmount && invoiceData.discountAmount > 0) {
-        let discountText = "Discount:";
-        if (
-          invoiceData.discountType === "percentage" &&
-          invoiceData.discountValue
-        ) {
-          discountText = `Discount (${invoiceData.discountValue}%):`;
-        }
-        doc.text(discountText, 350, yPosition);
-        doc.text(
-          `-Rs. ${invoiceData.discountAmount.toFixed(2)}`,
-          430,
-          yPosition,
-          { width: 100, align: "right" },
+      // Items
+      const header = () =>
+        row(
+          [
+            ["S.NO", 32, "center"],
+            ["DESCRIPTION OF GOODS", 213, "center"],
+            ["HSN/SAC", 62, "center"],
+            ["GST RATE", 42, "center"],
+            ["QTY", 36, "center"],
+            ["RATE", 60, "right"],
+            ["AMOUNT", 70, "right"],
+          ],
+          true,
         );
-        yPosition += 20;
-      }
+      header();
 
-      if (invoiceData.roundOff) {
-        const sign = invoiceData.roundOff > 0 ? "+" : "-";
-        doc.text("Round Off:", 350, yPosition);
-        doc.text(
-          `${sign}${Math.abs(invoiceData.roundOff).toFixed(2)}`,
-          430,
-          yPosition,
-          { width: 100, align: "right" },
-        );
-        yPosition += 20;
-      }
-
-      doc.fontSize(12).font("Helvetica-Bold");
-      doc.text("Total Amount:", 350, yPosition);
-      doc.text(`Rs. ${invoiceData.totalAmount.toFixed(0)}`, 430, yPosition, {
-        width: 100,
-        align: "right",
+      let itemGst = 0;
+      const rates = new Set<number>();
+      invoiceData.items.forEach((item, index) => {
+        // CRM prices include GST; the bill shows the taxable value and adds GST below.
+        const gst = item.hasGst ? item.gstAmount || 0 : 0;
+        const amount = item.total - gst;
+        const rate = item.hasGst ? item.gstPercentage ?? 18 : 0;
+        itemGst += gst;
+        if (gst) rates.add(rate);
+        const chargeOnly = item.isLabourCharge && item.quantity === 1;
+        const cells: Cell[] = [
+          [String(index + 1), 32, "center"],
+          [[item.name, item.description].filter(Boolean).join("\n"), 213],
+          [item.hsnNumber || hsn.get(item.productId || "") || "", 62, "right"],
+          [item.hasGst && !chargeOnly ? `${rate}%` : "", 42, "right"],
+          [chargeOnly ? "" : String(item.quantity), 36, "center"],
+          [chargeOnly ? "" : money(item.quantity ? amount / item.quantity : amount), 60, "right"],
+          [money(amount), 70, "right"],
+        ];
+        doc.font("Helvetica").fontSize(8.5);
+        if (ensure(rowHeight(cells))) header();
+        row(cells);
       });
-      yPosition += 25;
 
-      if (invoiceData.paidAmount && invoiceData.paidAmount > 0) {
-        doc.fontSize(10).font("Helvetica");
-        doc.text("Paid Amount:", 350, yPosition);
-        doc.text(`Rs. ${invoiceData.paidAmount.toFixed(0)}`, 430, yPosition, {
-          width: 100,
-          align: "right",
-        });
-        yPosition += 20;
-
-        doc.fontSize(12).font("Helvetica-Bold");
-        doc.text("Amount Due:", 350, yPosition);
-        doc.text(`Rs. ${invoiceData.dueAmount.toFixed(0)}`, 430, yPosition, {
-          width: 100,
-          align: "right",
-        });
-        yPosition += 25;
+      // Totals. Older bills carry tax on top in taxAmount instead of per item.
+      const taxOnTop = itemGst ? 0 : invoiceData.taxAmount || 0;
+      const gstTotal = round2(itemGst || taxOnTop);
+      const cgst = round2(gstTotal / 2);
+      const sgst = round2(gstTotal - cgst);
+      const onlyRate = taxOnTop ? invoiceData.taxRate : rates.size === 1 ? Array.from(rates)[0] : 0;
+      const half = onlyRate ? `@${onlyRate / 2}%` : "";
+      const total = (label: string, value: string, bold = false) => {
+        ensure(16);
+        row([[label, 445, "right"], [value, 70, "right"]], bold);
+      };
+      total("TOTAL", money(invoiceData.subtotal - (taxOnTop ? 0 : gstTotal)), true);
+      total(`CGST${half}`, money(cgst));
+      total(`SGST${half}`, money(sgst));
+      if (invoiceData.discountAmount) {
+        const percent =
+          invoiceData.discountType === "percentage" && invoiceData.discountValue
+            ? ` (${invoiceData.discountValue}%)`
+            : "";
+        total(`DISCOUNT${percent}`, `-${money(invoiceData.discountAmount)}`);
       }
+      if (invoiceData.roundOff) total("ROUND OFF", money(invoiceData.roundOff));
+      total("GRAND TOTAL", money(invoiceData.totalAmount), true);
+      if (invoiceData.paidAmount) {
+        total("AMOUNT RECEIVED", money(invoiceData.paidAmount));
+        total("BALANCE DUE", money(invoiceData.dueAmount), true);
+      }
+
+      ensure(40);
+      row([["AMOUNT CHARGEABLE (in words)", width]]);
+      row([[amountInWords(invoiceData.totalAmount), width]], true);
+      row([["E. & O.E", width, "right"]]);
 
       if (invoiceData.notes) {
-        const notesHeight = doc.heightOfString(invoiceData.notes, {
-          width: 500,
-        });
-        if (yPosition + notesHeight + 60 > 750) {
-          doc.addPage();
-          yPosition = 50;
-        }
-        yPosition += 20;
-        doc.fontSize(10).font("Helvetica-Bold").text("Notes:", 50, yPosition);
-        yPosition += 15;
-        doc
-          .fontSize(9)
-          .font("Helvetica")
-          .text(invoiceData.notes, 50, yPosition, { width: 500 });
-        yPosition += Math.ceil(notesHeight) + 20;
+        y += 4;
+        line(`Notes: ${invoiceData.notes}`, left + 4, width - 8);
       }
 
-      if (invoiceData.terms) {
-        const termsHeight = doc.heightOfString(invoiceData.terms, {
-          width: 500,
-        });
-        if (yPosition + termsHeight + 40 > 750) {
-          doc.addPage();
-          yPosition = 50;
-        }
-        doc
-          .fontSize(10)
-          .font("Helvetica-Bold")
-          .text("Terms & Conditions:", 50, yPosition);
-        yPosition += 15;
-        doc
-          .fontSize(9)
-          .font("Helvetica")
-          .text(invoiceData.terms, 50, yPosition, { width: 500 });
-      }
+      // Bank details
+      ensure(80);
+      y += 6;
+      line("COMPANY'S BANK DETAILS", left + 220, width - 224, true);
+      bankLines(bank).forEach((text) => line(text, left + 220, width - 224));
+
+      // Terms and signature
+      const terms = [...STANDARD_TERMS, ...(invoiceData.terms ? [invoiceData.terms] : [])];
+      ensure(90);
+      y += 8;
+      doc.moveTo(left, y).lineTo(left + width, y).stroke();
+      y += 5;
+      const termsTop = y;
+      line("TERMS & CONDITIONS", left + 4, 330, true);
+      terms.forEach((text, i) => line(`${i + 1}. ${text}`, left + 4, 330));
+      doc.font("Helvetica-Bold").text(`FOR ${SELLER.name}`, left + 340, termsTop, {
+        width: 171,
+        align: "right",
+      });
+      y = Math.max(y, termsTop + 60);
+      doc.font("Helvetica").text("AUTHORISED SIGNATORY", left + 340, y - 10, {
+        width: 171,
+        align: "right",
+      });
 
       doc.end();
-
-      stream.on("finish", () => {
-        resolve(filepath);
-      });
-
-      stream.on("error", (error) => {
-        reject(error);
-      });
     } catch (error) {
       reject(error);
     }

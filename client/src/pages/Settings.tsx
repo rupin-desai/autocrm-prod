@@ -20,6 +20,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { useAuth } from "@/lib/auth";
+import InvoiceBankSettings from "@/components/InvoiceBankSettings";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -32,6 +33,7 @@ import {
   Bell,
   Lock,
   Palette,
+  Landmark,
   Loader2,
 } from "lucide-react";
 
@@ -139,6 +141,12 @@ export default function Settings() {
             <Palette className="h-4 w-4 mr-2" />
             Appearance
           </TabsTrigger>
+          {user?.role === "Admin" && (
+            <TabsTrigger value="invoice-bank" data-testid="tab-invoice-bank">
+              <Landmark className="h-4 w-4 mr-2" />
+              Invoice bank details
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="profile" className="space-y-4">
@@ -425,6 +433,11 @@ export default function Settings() {
             </CardContent>
           </Card>
         </TabsContent>
+        {user?.role === "Admin" && (
+          <TabsContent value="invoice-bank" className="space-y-4">
+            <InvoiceBankSettings />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

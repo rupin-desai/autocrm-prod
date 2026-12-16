@@ -325,19 +325,24 @@ export function registerAccountingVoucherRoutes(app: Express) {
     requireAuth,
     requirePermission("accounting", "read"),
     async (req, res) => {
-      const v: any = await AccountingVoucher.findById(req.params.id).select(
-        "companyId",
-      );
-      if (!v || !(await company(req as AuthRequest, String(v.companyId))))
-        return res.status(404).json({ error: "Voucher not found" });
-      res.json(
-        await AccountingAuditEvent.find({
-          entityType: "AccountingVoucher",
-          entityId: v._id,
-        })
-          .sort({ createdAt: 1 })
-          .lean(),
-      );
+      try {
+        const v: any = await AccountingVoucher.findById(req.params.id).select(
+          "companyId",
+        );
+        if (!v || !(await company(req as AuthRequest, String(v.companyId))))
+          return res.status(404).json({ error: "Voucher not found" });
+        res.json(
+          await AccountingAuditEvent.find({
+            entityType: "AccountingVoucher",
+            entityId: v._id,
+          })
+            .sort({ createdAt: 1 })
+            .lean(),
+        );
+      } catch (e) {
+        // A malformed id used to throw out of the handler and crash the server.
+        res.status(400).json({ error: errorMessage(e) });
+      }
     },
   );
 
