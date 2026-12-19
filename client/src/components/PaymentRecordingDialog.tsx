@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
@@ -49,6 +49,7 @@ const paymentEntrySchema = z.object({
   amount: z.number().min(0.01, "Amount must be greater than 0"),
   paymentMode: z.enum(["UPI", "Cash", "Card", "Net Banking", "Cheque"]),
   transactionId: z.string().optional(),
+  accountNumber: z.string().optional(),
 });
 
 const paymentFormSchema = z
@@ -91,7 +92,7 @@ const PAYMENT_MODES = [
   },
   {
     value: "Net Banking",
-    label: "Net Banking",
+    label: "NEFT / Net Banking",
     icon: Building,
     color: "text-orange-600",
   },
@@ -105,6 +106,10 @@ export function PaymentRecordingDialog({
 }: PaymentRecordingDialogProps) {
   const { toast } = useToast();
   const [showRazorpay, setShowRazorpay] = useState(false);
+  const { data: accounts = [] } = useQuery<{ _id: string; name: string }[]>({
+    queryKey: ["/api/payment-accounts"],
+    enabled: open,
+  });
 
   const form = useForm<PaymentFormValues>({
     resolver: zodResolver(paymentFormSchema),
@@ -392,6 +397,32 @@ export function PaymentRecordingDialog({
                                     data-testid={`input-transaction-id-${index}`}
                                   />
                                 </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                        )}
+
+                        {payment.paymentMode !== "Cash" && (
+                          <FormField
+                            control={form.control}
+                            name={`payments.${index}.accountNumber`}
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Received in account</FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    list="payment-accounts"
+                                    placeholder="Pick or type the account the money came into"
+                                    data-testid={`input-account-number-${index}`}
+                                  />
+                                </FormControl>
+                                <datalist id="payment-accounts">
+                                  {accounts.map((a) => (
+                                    <option key={a._id} value={a.name} />
+                                  ))}
+                                </datalist>
                                 <FormMessage />
                               </FormItem>
                             )}

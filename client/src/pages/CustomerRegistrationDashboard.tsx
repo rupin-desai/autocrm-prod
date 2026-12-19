@@ -199,7 +199,7 @@ const vehicleManageSchema = z
     variant: z.string().optional(),
     color: z.string().optional(),
     yearOfPurchase: z.string().optional(),
-    vehiclePhoto: z.string().min(1, "Vehicle photo is required"),
+    vehiclePhoto: z.string().optional(),
     isNewVehicle: z.string().min(1, "Please select vehicle condition"),
     chassisNumber: z.string().optional(),
     fittingCharge: z.coerce.number().min(0).default(0),
@@ -414,10 +414,10 @@ function CustomerVehicleCard({
               </div>
               <div className="sm:col-span-2">
                 <span className="text-muted-foreground">
-                  Customer Notes / Instructions:
+                  Customer Inquiry:
                 </span>
                 <p className="font-medium whitespace-pre-wrap">
-                  {customer.notes || "No notes added"}
+                  {customer.notes || "No inquiry added"}
                 </p>
               </div>
               <div>
@@ -2028,10 +2028,10 @@ export default function CustomerRegistrationDashboard() {
                 <div>
                   <h3 className="flex items-center gap-2 font-semibold mb-3">
                     <FileText className="w-4 h-4" />
-                    Customer Notes
+                    Customer Inquiry
                   </h3>
                   <p className="text-sm whitespace-pre-wrap">
-                    {selectedCustomer.notes || "No notes added."}
+                    {selectedCustomer.notes || "No inquiry added."}
                   </p>
                 </div>
 
@@ -2483,12 +2483,12 @@ export default function CustomerRegistrationDashboard() {
                 name="notes"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Customer Notes</FormLabel>
+                    <FormLabel>Customer Inquiry</FormLabel>
                     <FormControl>
                       <Textarea
                         {...field}
                         rows={3}
-                        placeholder="Add customer notes (optional)"
+                        placeholder="Add customer inquiry (optional)"
                         data-testid="input-edit-notes"
                       />
                     </FormControl>
@@ -2965,7 +2965,7 @@ export default function CustomerRegistrationDashboard() {
                 name="vehiclePhoto"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Vehicle Photo *</FormLabel>
+                    <FormLabel>Vehicle Photo (optional)</FormLabel>
                     <div className="space-y-3">
                       <div className="flex gap-2">
                         <FormControl>

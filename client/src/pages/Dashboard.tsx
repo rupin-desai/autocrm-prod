@@ -469,7 +469,9 @@ export default function Dashboard() {
       </div>
 
       {/* Requirement 4: date / month / year / range filtering for every figure. */}
-      <PeriodOverview />
+      {["Admin", "Manager", "Cashier"].includes(user?.role || "") && (
+        <PeriodOverview />
+      )}
 
       {statsError && (
         <Card className="border-destructive">

@@ -13,6 +13,8 @@ import Dashboard from "@/pages/Dashboard";
 import Products from "@/pages/Products";
 import Inventory from "@/pages/Inventory";
 import BarcodeInventory from "@/pages/BarcodeInventory";
+import BarcodePrinting from "@/pages/BarcodePrinting";
+import Expenses from "@/pages/Expenses";
 import ServiceVisits from "@/pages/ServiceVisits";
 import Orders from "@/pages/Orders";
 import Employees from "@/pages/Employees";
@@ -77,6 +79,8 @@ const ROUTE_PERMISSIONS: Record<
   "/products": { resource: "products", action: "read" },
   "/inventory": { resource: "inventory", action: "read" },
   "/barcode-inventory": { resource: "inventory", action: "read" },
+  "/barcode-printing": { resource: "inventory", action: "read" },
+  "/expenses": { resource: "expenses", action: "read" },
   "/orders": { resource: "orders", action: "read" },
   "/employees": { resource: "employees", action: "read" },
   "/attendance": { resource: "attendance", action: "read" },
@@ -213,6 +217,12 @@ function Router() {
       </Route>
       <Route path="/barcode-inventory">
         {() => <ProtectedRoute component={BarcodeInventory} />}
+      </Route>
+      <Route path="/expenses">
+        {() => <ProtectedRoute component={Expenses} />}
+      </Route>
+      <Route path="/barcode-printing">
+        {() => <ProtectedRoute component={BarcodePrinting} />}
       </Route>
       <Route path="/visits">
         {() => <ProtectedRoute component={ServiceVisits} />}

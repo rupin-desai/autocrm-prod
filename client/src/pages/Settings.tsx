@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/form";
 import { useAuth } from "@/lib/auth";
 import InvoiceBankSettings from "@/components/InvoiceBankSettings";
+import ServicePriceSettings from "@/components/ServicePriceSettings";
+import PaymentAccountSettings from "@/components/PaymentAccountSettings";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -145,6 +147,18 @@ export default function Settings() {
             <TabsTrigger value="invoice-bank" data-testid="tab-invoice-bank">
               <Landmark className="h-4 w-4 mr-2" />
               Invoice bank details
+            </TabsTrigger>
+          )}
+          {user?.role === "Admin" && (
+            <TabsTrigger value="service-prices" data-testid="tab-service-prices">
+              <Landmark className="h-4 w-4 mr-2" />
+              Service prices
+            </TabsTrigger>
+          )}
+          {user?.role === "Admin" && (
+            <TabsTrigger value="payment-accounts" data-testid="tab-payment-accounts">
+              <Landmark className="h-4 w-4 mr-2" />
+              Payment accounts
             </TabsTrigger>
           )}
         </TabsList>
@@ -436,6 +450,16 @@ export default function Settings() {
         {user?.role === "Admin" && (
           <TabsContent value="invoice-bank" className="space-y-4">
             <InvoiceBankSettings />
+          </TabsContent>
+        )}
+        {user?.role === "Admin" && (
+          <TabsContent value="payment-accounts" className="space-y-4">
+            <PaymentAccountSettings />
+          </TabsContent>
+        )}
+        {user?.role === "Admin" && (
+          <TabsContent value="service-prices" className="space-y-4">
+            <ServicePriceSettings />
           </TabsContent>
         )}
       </Tabs>

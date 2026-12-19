@@ -30,6 +30,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
+import { Link } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   CheckCircle2,
@@ -179,7 +180,7 @@ const vehicleFormSchema = z
     variant: z.string().optional(),
     color: z.string().optional(),
     yearOfPurchase: z.string().optional(),
-    vehiclePhoto: z.string().min(1, "Vehicle photo is required"),
+    vehiclePhoto: z.string().optional(),
     isNewVehicle: z.string().min(1, "Please select vehicle condition"),
     chassisNumber: z.string().optional(),
     fittingCharge: z.coerce.number().min(0).default(0),
@@ -258,6 +259,9 @@ export default function CustomerRegistration() {
     useState<boolean>(true);
   const canSeeMoney =
     user?.role === "Admin" || user?.role === "Sales Executive";
+  const { data: servicePrices = [] } = useQuery<
+    { _id: string; name: string; amount: number }[]
+  >({ queryKey: ["/api/service-prices"] });
   const { data: vehicleMasterData } = useQuery<VehicleMasterResponse>({
     queryKey: ["/api/vehicle-master"],
   });
@@ -1321,11 +1325,11 @@ export default function CustomerRegistration() {
                       name="notes"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Customer Notes</FormLabel>
+                          <FormLabel>Customer Inquiry</FormLabel>
                           <FormControl>
                             <Textarea
                               {...field}
-                              placeholder="Add customer notes (optional)"
+                              placeholder="Add customer inquiry (optional)"
                               rows={3}
                               data-testid="input-customer-notes"
                             />
@@ -1772,6 +1776,22 @@ export default function CustomerRegistration() {
                             <FormLabel>
                               Custom Fitting / Labour Charge
                             </FormLabel>
+                            <select
+                              className="mb-2 h-9 w-full rounded-md border bg-background px-3 text-sm"
+                              value=""
+                              onChange={(e) => {
+                                const svc = servicePrices.find((x) => x._id === e.target.value);
+                                if (svc) field.onChange(Number(field.value || 0) + svc.amount);
+                              }}
+                              data-testid="select-service-price"
+                            >
+                              <option value="">Add a service (amount is added below)...</option>
+                              {servicePrices.map((x) => (
+                                <option key={x._id} value={x._id}>
+                                  {x.name} - ₹{x.amount}
+                                </option>
+                              ))}
+                            </select>
                             <FormControl>
                               <Input
                                 {...field}
@@ -1829,7 +1849,7 @@ export default function CustomerRegistration() {
                                         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                                         <Input
                                           type="text"
-                                          placeholder="Search parts by name or category..."
+                                          placeholder="Search parts by name, brand or category..."
                                           value={partSearchTerm}
                                           onChange={(e) =>
                                             setPartSearchTerm(e.target.value)
@@ -1866,18 +1886,20 @@ export default function CustomerRegistration() {
                                     <div className="grid grid-cols-2 gap-2 max-h-[500px] overflow-y-auto border rounded-lg p-3 bg-muted/20">
                                       {availableParts
                                         .filter((part) => {
-                                          if (isProductListExpanded)
-                                            return true;
-                                          if (!partSearchTerm) return false;
-                                          const searchLower =
-                                            partSearchTerm.toLowerCase();
-                                          return (
-                                            part.name
+                                          const searchLower = partSearchTerm
+                                            .trim()
+                                            .toLowerCase();
+                                          if (!searchLower)
+                                            return isProductListExpanded;
+                                          return [
+                                            part.name,
+                                            part.brand,
+                                            part.model,
+                                            part.category,
+                                          ].some((field) =>
+                                            String(field ?? "")
                                               .toLowerCase()
-                                              .includes(searchLower) ||
-                                            part.category
-                                              .toLowerCase()
-                                              .includes(searchLower)
+                                              .includes(searchLower),
                                           );
                                         })
                                         .map((part) => {
@@ -2087,12 +2109,12 @@ export default function CustomerRegistration() {
                         <div className="flex items-center gap-2">
                           <UploadCloud className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                           <CardTitle className="text-lg text-emerald-900 dark:text-emerald-100">
-                            Upload Vehicle Photo
+                            Upload Vehicle Photo (optional)
                           </CardTitle>
                         </div>
                         <CardDescription className="text-emerald-700 dark:text-emerald-300">
-                          Please upload a clear photo of your vehicle for our
-                          records
+                          Add a photo of the vehicle for our records. Skip it if the
+                          customer came without the vehicle.
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="pb-10">
@@ -2267,6 +2289,22 @@ export default function CustomerRegistration() {
                   <p className="mt-2">
                     We'll notify you about offers, services & discounts soon!
                   </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="next-steps">
+                  {[
+                    ["Inquiry", "/inquiries"],
+                    ["Quotation", "/quotations"],
+                    ["Invoice", "/invoices"],
+                    ["Advance payment", "/advance-payments"],
+                    ["Warranty", "/warranty-claims"],
+                  ].map(([label, href]) => (
+                    <Link key={href} href={href}>
+                      <Button type="button" variant="outline" className="w-full">
+                        {label}
+                      </Button>
+                    </Link>
+                  ))}
                 </div>
 
                 <Button

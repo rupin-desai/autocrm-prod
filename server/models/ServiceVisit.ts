@@ -36,6 +36,8 @@ const serviceVisitSchema = new mongoose.Schema(
         name: String,
         quantity: { type: Number, default: 1, min: 1 },
         price: { type: Number, default: 0, min: 0 },
+        // Barcode-checked at the counter before it is fitted.
+        scanned: { type: Boolean, default: false },
       },
     ],
     // Where the parts list came from, so the job can be traced end to end.

@@ -2,6 +2,8 @@ import type { Express } from "express";
 import { AdvancePayment } from "../models/AdvancePayment";
 import { Inquiry } from "../models/Inquiry";
 import { Invoice } from "../models/Invoice";
+import { Expense } from "../models/Expense";
+import { PurchaseBill } from "../models/PurchaseBill";
 import { Quotation } from "../models/Quotation";
 import { RegistrationCustomer } from "../models/RegistrationCustomer";
 import { ServiceVisit } from "../models/ServiceVisit";
@@ -33,7 +35,7 @@ async function collectionByMode(from: Date, to: Date) {
     { $match: { "payments.transactionDate": { $gte: from, $lte: to } } },
     {
       $group: {
-        _id: "$payments.paymentMode",
+        _id: { mode: "$payments.paymentMode", account: "$payments.accountNumber" },
         amount: { $sum: "$payments.amount" },
         count: { $sum: 1 },
       },
@@ -47,16 +49,34 @@ async function collectionByMode(from: Date, to: Date) {
     "Net Banking": 0,
     Cheque: 0,
   };
+  const byAccount: { mode: string; account: string; amount: number }[] = [];
   let total = 0;
   let count = 0;
 
   for (const row of rows) {
-    if (row._id) byMode[row._id] = round2(row.amount);
+    const { mode, account } = row._id;
+    if (mode) byMode[mode] = round2((byMode[mode] || 0) + row.amount);
+    if (account) byAccount.push({ mode, account, amount: round2(row.amount) });
     total += row.amount;
     count += row.count;
   }
 
-  return { byMode, total: round2(total), count };
+  return { byMode, byAccount, total: round2(total), count };
+
+}
+
+// Expenses = what we bought: approved or posted purchase bills (stock and parts ordered).
+async function purchaseExpenses(from: Date, to: Date) {
+  const [row] = await PurchaseBill.aggregate([
+    {
+      $match: {
+        status: { $in: ["approved", "posted"] },
+        supplierInvoiceDate: { $gte: from, $lte: to },
+      },
+    },
+    { $group: { _id: null, paise: { $sum: "$grandTotalPaise" }, count: { $sum: 1 } } },
+  ]);
+  return { amount: round2((row?.paise || 0) / 100), count: row?.count || 0 };
 }
 
 export function registerDashboardPeriodRoutes(app: Express) {
@@ -67,9 +87,10 @@ export function registerDashboardPeriodRoutes(app: Express) {
    */
   app.get("/api/dashboard/period", requireAuth, async (req, res) => {
     try {
-      if ((req as any).session.userRole === "Service Staff") {
+      // Money figures: Admin, Manager and Cashier only.
+      if (!["Admin", "Manager", "Cashier"].includes((req as any).session.userRole)) {
         return res.status(403).json({
-          error: "Financial dashboard data is not available for Service Staff",
+          error: "Financial figures are only for the Admin, Manager and Cashier",
         });
       }
       const { period, date, month, year, fromDate, toDate, compare } =
@@ -207,6 +228,18 @@ export function registerDashboardPeriodRoutes(app: Express) {
       );
       quotations.value = round2(quotations.value);
 
+      const purchases = await purchaseExpenses(range.from, range.to);
+      const [running] = await Expense.aggregate([
+        { $match: { date: { $gte: range.from, $lte: range.to } } },
+        { $group: { _id: null, amount: { $sum: "$amount" }, count: { $sum: 1 } } },
+      ]);
+      const expenses = {
+        amount: round2(purchases.amount + (running?.amount || 0)),
+        count: purchases.count + (running?.count || 0),
+        purchases: purchases.amount,
+        running: round2(running?.amount || 0),
+      };
+
       const payload: any = {
         range: {
           from: range.from,
@@ -228,7 +261,9 @@ export function registerDashboardPeriodRoutes(app: Express) {
           netBanking: collection.byMode["Net Banking"],
           cheque: collection.byMode.Cheque,
           paymentCount: collection.count,
+          byAccount: collection.byAccount,
         },
+        expenses,
         pending: {
           amount: round2(pendingRow[0]?.pending || 0),
           invoiceCount: pendingRow[0]?.count || 0,

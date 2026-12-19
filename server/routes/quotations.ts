@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import fs from "fs";
 import { Quotation, computeQuotationTotals } from "../models/Quotation";
 import { Inquiry } from "../models/Inquiry";
 import { Invoice } from "../models/Invoice";
@@ -12,7 +13,8 @@ import { requireAuth, requirePermission } from "../middleware";
 import { insertQuotationSchema, updateQuotationSchema } from "../schemas";
 import { logActivity } from "../utils/activityLogger";
 import { resolveDateRange } from "../utils/dateRange";
-import { nextDocumentNumber } from "../utils/documentNumber";
+import { generateInvoicePDF } from "../utils/generateInvoicePDF";
+import { nextFyNumber } from "../utils/documentNumber";
 import { sendCustomerUpdate } from "../services/customerUpdates";
 import {
   resolveTrustedOwnership,
@@ -138,6 +140,72 @@ export function registerQuotationRoutes(app: Express) {
     },
   );
 
+  // Quotation as a PDF in the client's layout (reuses the invoice renderer).
+  app.get(
+    "/api/quotations/:id/pdf",
+    requireAuth,
+    requirePermission("quotations", "read"),
+    async (req, res) => {
+      try {
+        const q = (await Quotation.findById(req.params.id).lean()) as any;
+        if (!q) return res.status(404).json({ error: "Quotation not found" });
+        const user = sessionUser(req);
+        if (user.userRole === "Sales Executive" && String(q.createdBy) !== String(user.userId))
+          return res.status(403).json({ error: "Not your quotation" });
+
+        const vehicle = q.vehicleId
+          ? ((await RegistrationVehicle.findById(q.vehicleId).lean()) as any)
+          : null;
+        const items = q.items.map((i: any) => ({
+          name: i.name,
+          description: i.description,
+          quantity: i.quantity,
+          unitPrice: i.rate,
+          total: i.total,
+        }));
+        const { totalAmount, roundOff } = roundInvoiceTotal(q.grandTotal);
+        const pdfPath = await generateInvoicePDF({
+          quotation: true,
+          invoiceNumber: q.quotationNumber,
+          createdAt: q.quotationDate,
+          dueDate: q.validUntil,
+          customerDetails: { fullName: q.customerName, mobileNumber: q.customerMobile } as any,
+          vehicleDetails: q.vehicleNumber
+            ? [
+                {
+                  vehicleBrand: q.vehicleBrand,
+                  vehicleModel: q.vehicleModel,
+                  vehicleNumber: q.vehicleNumber,
+                  variant: q.vehicleVariant || vehicle?.variant,
+                  color: vehicle?.color,
+                  yearOfPurchase: vehicle?.yearOfPurchase,
+                  isNewVehicle: vehicle ? vehicle.isNewVehicle : undefined,
+                } as any,
+              ]
+            : [],
+          items,
+          subtotal: round2(items.reduce((n: number, i: any) => n + i.unitPrice * i.quantity, 0)),
+          discountAmount: q.totalDiscount,
+          roundOff,
+          totalAmount,
+          dueAmount: totalAmount,
+          notes: q.notes,
+          terms: q.terms,
+          salesPersonName: q.createdByName,
+        } as any);
+
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="quotation_${q.quotationNumber.replace(/\//g, "_")}.pdf"`,
+        );
+        fs.createReadStream(pdfPath).pipe(res);
+      } catch (error) {
+        handleRouteError(res, error, "Failed to generate quotation PDF");
+      }
+    },
+  );
+
   app.post(
     "/api/quotations",
     requireAuth,
@@ -184,7 +252,7 @@ export function registerQuotationRoutes(app: Express) {
         const quotation = new Quotation({
           ...data,
           ...totals,
-          quotationNumber: await nextDocumentNumber("QT", "quotation"),
+          quotationNumber: await nextFyNumber("", "quotation"),
           customerName,
           customerMobile,
           vehicleNumber,
@@ -408,7 +476,9 @@ export function registerQuotationRoutes(app: Express) {
           const gross = round2(unitPrice * item.quantity);
           const discount = round2((gross * (item.discountPercent || 0)) / 100);
           const net = round2(gross - discount);
-          const gstAmount = round2((net * (item.taxPercent || 0)) / 100);
+          const gstAmount = round2(
+            (net * (item.taxPercent || 0)) / (100 + (item.taxPercent || 0)),
+          );
 
           items.push({
             type: "product",
@@ -418,7 +488,7 @@ export function registerQuotationRoutes(app: Express) {
             isLabourCharge: !item.productId,
             quantity: item.quantity,
             unitPrice,
-            total: round2(net + gstAmount),
+            total: net,
             hasGst: (item.taxPercent || 0) > 0,
             gstPercentage: item.taxPercent || 0,
             gstAmount,
@@ -445,8 +515,7 @@ export function registerQuotationRoutes(app: Express) {
         const { totalAmount, roundOff } = roundInvoiceTotal(subtotal);
 
         const invoice = new Invoice({
-          invoiceNumber: await nextDocumentNumber("INV", "invoice"),
-          ...ownershipFields(
+                    ...ownershipFields(
             await resolveTrustedOwnership(req as any, [
               (customer as any).companyId,
               (serviceVisit as any)?.companyId,

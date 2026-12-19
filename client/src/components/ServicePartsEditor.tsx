@@ -24,6 +24,7 @@ export interface ServicePart {
   price: number;
   // null for parts outside the catalogue
   stockQty?: number | null;
+  scanned?: boolean;
 }
 
 export type PartsSource = "quotation" | "inquiry" | "vehicle" | "manual";
@@ -92,6 +93,7 @@ export function toServicePart(part: any): ServicePart {
     name: part?.name || product?.productName || "Part",
     quantity: Number(part?.quantity) || 1,
     price: Number(part?.price) || 0,
+    scanned: !!part?.scanned,
     stockQty: product
       ? Number(product.stockQty) || 0
       : (part?.stockQty ?? null),

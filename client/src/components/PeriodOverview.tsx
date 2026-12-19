@@ -29,6 +29,8 @@ import {
   Banknote,
   CreditCard,
   IndianRupee,
+  Scale,
+  ShoppingCart,
   Smartphone,
   Users,
   Wallet,
@@ -94,6 +96,14 @@ export function PeriodOverview() {
 
   const change = data?.comparison?.change;
 
+  // Which account the money landed in, so staff can verify it.
+  const accountsText = (mode: string) => {
+    const rows = (data?.collection?.byAccount || []).filter((r: any) => r.mode === mode);
+    return rows.length
+      ? rows.map((r: any) => `${r.account}: ${money(r.amount)}`).join(", ")
+      : "collected";
+  };
+
   const cards = [
     {
       title: "Sales",
@@ -106,7 +116,7 @@ export function PeriodOverview() {
     {
       title: "UPI",
       value: money(data?.collection?.upi || 0),
-      sub: "collected",
+      sub: accountsText("UPI"),
       icon: Smartphone,
       chip: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
     },
@@ -120,9 +130,23 @@ export function PeriodOverview() {
     {
       title: "Card",
       value: money(data?.collection?.card || 0),
-      sub: "collected",
+      sub: accountsText("Card"),
       icon: CreditCard,
       chip: "bg-orange-500/10 text-orange-600 dark:text-orange-400",
+    },
+    {
+      title: "Expenses",
+      value: money(data?.expenses?.amount || 0),
+      sub: `${data?.expenses?.count || 0} purchase bill(s)`,
+      icon: ShoppingCart,
+      chip: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+    },
+    {
+      title: "Net (collected - expenses)",
+      value: money((data?.collection?.total || 0) - (data?.expenses?.amount || 0)),
+      sub: "cash + UPI + card",
+      icon: Scale,
+      chip: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
     },
     {
       title: "Pending",
@@ -182,13 +206,13 @@ export function PeriodOverview() {
 
       <CardContent className="space-y-6">
         {isLoading ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            {[...Array(6)].map((_, i) => (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {[...Array(8)].map((_, i) => (
               <Skeleton key={i} className="h-[104px] w-full rounded-lg" />
             ))}
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {cards.map((c) => (
               <div
                 key={c.title}

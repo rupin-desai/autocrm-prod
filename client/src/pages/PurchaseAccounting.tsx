@@ -43,7 +43,15 @@ const Select = ({ value, onChange, children }: any) => (
 );
 
 export default function PurchaseAccounting() {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
+  // One label per unit bought; the Barcode Printing page pre-fills from the bill.
+  const printBillLabels = (bill: any) =>
+    setLocation(
+      `/barcode-printing?items=${(bill.lines as any[])
+        .filter((l) => l.productId)
+        .map((l) => `${l.productId}:${Math.ceil(l.quantity)}`)
+        .join(",")}`,
+    );
   const { toast } = useToast();
   const section = location.includes("suppliers")
     ? "suppliers"
@@ -726,6 +734,15 @@ export default function PurchaseAccounting() {
                         {b.status === "approved" && (
                           <Button size="sm" onClick={() => postBill(b._id)}>
                             Post to Accounts
+                          </Button>
+                        )}
+                        {(b.lines || []).some((l: any) => l.productId) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => printBillLabels(b)}
+                          >
+                            Print labels
                           </Button>
                         )}
                       </TableCell>

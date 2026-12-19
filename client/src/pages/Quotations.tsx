@@ -127,7 +127,7 @@ export default function Quotations() {
     notes: "",
     terms: "",
   });
-  const [items, setItems] = useState<ItemRow[]>([{ ...blankItem }]);
+  const [items, setItems] = useState<ItemRow[]>([]);
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams(periodToQuery(period));
@@ -162,32 +162,41 @@ export default function Quotations() {
     },
   });
 
-  const { data: productData } = useQuery<any>({
-    queryKey: ["/api/products", "quotation-picker"],
+  const [stockSearch, setStockSearch] = useState("");
+  const { data: stock = [] } = useQuery<any[]>({
+    queryKey: ["/api/products", "quotation-stock", stockSearch],
     enabled: dialogOpen,
     queryFn: async () => {
-      const res = await fetch("/api/products?limit=200", {
-        credentials: "include",
-      });
-      if (res.ok) {
-        const payload = await res.json();
-        const products = Array.isArray(payload)
-          ? payload
-          : payload?.items || [];
-        if (products.length > 0) return products;
-      }
-
-      const fallbackRes = await fetch("/api/inquiries/product-options", {
-        credentials: "include",
-      });
-      if (!fallbackRes.ok) return [];
-      return fallbackRes.json();
+      const res = await fetch(
+        `/api/products?limit=30&q=${encodeURIComponent(stockSearch.trim())}`,
+        { credentials: "include" },
+      );
+      return res.ok ? res.json() : [];
     },
   });
 
-  const products = Array.isArray(productData)
-    ? productData
-    : productData?.items || [];
+  const addStockItem = (p: any) => {
+    const id = String(p._id || p.id);
+    const at = items.findIndex((i) => i.productId === id);
+    if (at >= 0) {
+      const next = [...items];
+      next[at] = { ...next[at], quantity: String(Number(next[at].quantity) + 1) };
+      return setItems(next);
+    }
+    setItems([
+      ...items,
+      {
+        productId: id,
+        name: p.productName || p.name,
+        quantity: "1",
+        rate: String(p.sellingPrice ?? 0),
+        discountPercent: "0",
+        taxPercent: String(p.gstRate ?? 18),
+      },
+    ]);
+  };
+  const patchItem = (idx: number, patch: Partial<ItemRow>) =>
+    setItems(items.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
 
   // Mirrors the server calculation so the preview matches what will be stored.
   const totals = useMemo(() => {
@@ -199,12 +208,13 @@ export default function Quotations() {
       const rate = Number(i.rate) || 0;
       const gross = qty * rate;
       const d = (gross * (Number(i.discountPercent) || 0)) / 100;
-      const t = ((gross - d) * (Number(i.taxPercent) || 0)) / 100;
+      const pct = Number(i.taxPercent) || 0;
+      const t = ((gross - d) * pct) / (100 + pct);
       subtotal += gross;
       discount += d;
       tax += t;
     }
-    return { subtotal, discount, tax, grand: subtotal - discount + tax };
+    return { subtotal, discount, tax, grand: subtotal - discount };
   }, [items]);
 
   const resetForm = () => {
@@ -222,7 +232,7 @@ export default function Quotations() {
       notes: "",
       terms: "",
     });
-    setItems([{ ...blankItem }]);
+    setItems([]);
   };
 
   const createMutation = useMutation({
@@ -491,6 +501,16 @@ export default function Quotations() {
                       </TableCell>
                       <TableCell>
                         <div className="flex gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            asChild
+                            data-testid={`button-pdf-quote-${q._id}`}
+                          >
+                            <a href={`/api/quotations/${q._id}/pdf`} target="_blank" rel="noreferrer">
+                              <FileText className="h-3.5 w-3.5 mr-1" /> PDF
+                            </a>
+                          </Button>
                           {!["converted", "expired", "rejected"].includes(
                             q.status,
                           ) && (
@@ -530,7 +550,7 @@ export default function Quotations() {
 
       {/* Create quotation */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-4xl dialog-scroll">
+        <DialogContent className="max-w-6xl dialog-scroll">
           <DialogHeader>
             <DialogTitle>New Quotation</DialogTitle>
             <DialogDescription>
@@ -677,147 +697,113 @@ export default function Quotations() {
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <Label>Items *</Label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setItems([...items, { ...blankItem }])}
-                  data-testid="button-add-quote-item"
-                >
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add item
-                </Button>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2" data-testid="quote-stock-pane">
+                <Label>Stock (click to add)</Label>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    className="pl-8"
+                    placeholder="Search name, brand, model or barcode"
+                    value={stockSearch}
+                    onChange={(e) => setStockSearch(e.target.value)}
+                    data-testid="input-quote-stock-search"
+                  />
+                </div>
+                <div className="max-h-80 overflow-y-auto rounded-md border divide-y">
+                  {stock.length === 0 && (
+                    <p className="p-3 text-sm text-muted-foreground">No stock items found.</p>
+                  )}
+                  {stock.map((p: any) => (
+                    <button
+                      type="button"
+                      key={p._id || p.id}
+                      className="flex w-full items-center justify-between gap-2 p-2 text-left text-sm hover:bg-muted/50"
+                      onClick={() => addStockItem(p)}
+                      data-testid={`stock-item-${p._id || p.id}`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{p.productName || p.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {[p.brand, p.model].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block tabular-nums">{money(p.sellingPrice)}</span>
+                        <span
+                          className={`block text-xs ${Number(p.stockQty) > 0 ? "text-muted-foreground" : "text-red-600"}`}
+                        >
+                          Stock: {Number(p.stockQty) || 0}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="space-y-2">
-                {items.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="grid grid-cols-12 gap-2 items-end border rounded-md p-2"
+              <div className="space-y-2" data-testid="quote-items-pane">
+                <div className="flex items-center justify-between">
+                  <Label>Items requested by customer *</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setItems([...items, { ...blankItem, taxPercent: "0" }])
+                    }
+                    data-testid="button-add-quote-item"
                   >
-                    <div className="col-span-4">
-                      <Label className="text-xs">Item</Label>
-                      <Select
-                        value={item.productId}
-                        onValueChange={(productId) => {
-                          const p = products.find(
-                            (x: any) => (x._id || x.id) === productId,
-                          );
-                          const next = [...items];
-                          next[idx] = {
-                            ...next[idx],
-                            productId,
-                            name: p?.productName || p?.name || next[idx].name,
-                            rate: String(
-                              p?.sellingPrice ?? p?.price ?? next[idx].rate,
-                            ),
-                          };
-                          setItems(next);
-                        }}
-                      >
-                        <SelectTrigger
-                          data-testid={`select-quote-product-${idx}`}
+                    <Plus className="h-3.5 w-3.5 mr-1" /> Custom item / service
+                  </Button>
+                </div>
+                <div className="max-h-96 space-y-2 overflow-y-auto">
+                  {items.length === 0 && (
+                    <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+                      Nothing added yet. Click a stock item on the left.
+                    </p>
+                  )}
+                  {items.map((item, idx) => (
+                    <div key={idx} className="rounded-md border p-2 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          placeholder="Item / service name"
+                          value={item.name}
+                          onChange={(e) => patchItem(idx, { name: e.target.value })}
+                          data-testid={`input-quote-item-${idx}`}
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => setItems(items.filter((_, i) => i !== idx))}
                         >
-                          <SelectValue placeholder="Pick from catalogue" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {products.map((p: any) => (
-                            <SelectItem
-                              key={p._id || p.id}
-                              value={p._id || p.id}
-                            >
-                              {p.productName || p.name} — ₹
-                              {p.sellingPrice ?? p.price}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        className="mt-1"
-                        placeholder="or type a custom item / service"
-                        value={item.name}
-                        onChange={(e) => {
-                          const next = [...items];
-                          next[idx] = { ...next[idx], name: e.target.value };
-                          setItems(next);
-                        }}
-                        data-testid={`input-quote-item-${idx}`}
-                      />
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {(
+                          [
+                            ["Qty", "quantity"],
+                            ["Rate (incl. GST)", "rate"],
+                            ["Disc %", "discountPercent"],
+                            ["GST %", "taxPercent"],
+                          ] as const
+                        ).map(([label, key]) => (
+                          <div key={key}>
+                            <Label className="text-xs">{label}</Label>
+                            <Input
+                              type="number"
+                              min="0"
+                              value={item[key]}
+                              onChange={(e) => patchItem(idx, { [key]: e.target.value })}
+                              data-testid={key === "rate" ? `input-quote-rate-${idx}` : undefined}
+                            />
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <div className="col-span-2">
-                      <Label className="text-xs">Qty</Label>
-                      <Input
-                        type="number"
-                        min="1"
-                        value={item.quantity}
-                        onChange={(e) => {
-                          const n = [...items];
-                          n[idx] = { ...n[idx], quantity: e.target.value };
-                          setItems(n);
-                        }}
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <Label className="text-xs">Rate</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        value={item.rate}
-                        onChange={(e) => {
-                          const n = [...items];
-                          n[idx] = { ...n[idx], rate: e.target.value };
-                          setItems(n);
-                        }}
-                        data-testid={`input-quote-rate-${idx}`}
-                      />
-                    </div>
-                    <div className="col-span-1">
-                      <Label className="text-xs">Disc %</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={item.discountPercent}
-                        onChange={(e) => {
-                          const n = [...items];
-                          n[idx] = {
-                            ...n[idx],
-                            discountPercent: e.target.value,
-                          };
-                          setItems(n);
-                        }}
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <Label className="text-xs">Tax %</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        value={item.taxPercent}
-                        onChange={(e) => {
-                          const n = [...items];
-                          n[idx] = { ...n[idx], taxPercent: e.target.value };
-                          setItems(n);
-                        }}
-                      />
-                    </div>
-                    <div className="col-span-1">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        disabled={items.length === 1}
-                        onClick={() =>
-                          setItems(items.filter((_, i) => i !== idx))
-                        }
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -833,8 +819,8 @@ export default function Quotations() {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Tax</span>
-                <span className="tabular-nums">+ {money(totals.tax)}</span>
+                <span className="text-muted-foreground">GST (included)</span>
+                <span className="tabular-nums">{money(totals.tax)}</span>
               </div>
               <div className="flex items-baseline justify-between border-t border-border pt-2.5 mt-2.5">
                 <span className="font-medium">Grand total</span>

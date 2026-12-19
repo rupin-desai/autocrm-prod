@@ -160,6 +160,7 @@ function sanitizeWorkerServiceVisit(value: any): any {
         : part.productId,
       name: part.name || product?.productName,
       quantity: part.quantity,
+      scanned: !!part.scanned,
     };
   });
   return visit;
@@ -493,6 +494,8 @@ async function reverseInvoiceStockAdjustment(
   invoice.stockReversedAt = new Date();
   await invoice.save();
 }
+
+const DISCOUNT_ROLES = ["Admin", "Manager", "Cashier"];
 
 export async function registerRoutes(app: Express): Promise<Server> {
   await connectDB();
@@ -1977,6 +1980,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 normalizeProductField(productData.productId) || undefined,
               hsnNumber:
                 normalizeProductField(productData.hsnNumber) || undefined,
+              gstRate:
+                productData.gstRate === undefined || productData.gstRate === ""
+                  ? 18
+                  : Number(productData.gstRate) || 0,
               barcode: productData.barcode || "",
               images: productData.images || [],
               variants: productData.variants || [],
@@ -2519,7 +2526,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     requireAnyPermission(["orders", "read"], ["serviceVisits", "read"]),
     async (req, res) => {
       try {
-        const visits = await ServiceVisit.find()
+        // Labour (Service Staff) only sees the jobs given to them.
+        const mine =
+          (req as any).session.userRole === "Service Staff"
+            ? { handlerIds: (req as any).session.userId }
+            : {};
+        const visits = await ServiceVisit.find(mine)
           .populate("customerId")
           .populate("handlerIds")
           .populate("partsUsed.productId")
@@ -3104,10 +3116,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
               Number(part.price) || 0,
             ]),
           );
+          // The counter-scan flag is set only by the scan endpoint, never by the client.
+          const wasScanned = new Map(
+            (visit.partsUsed || []).map((part: any) => [
+              partKey(part),
+              !!part.scanned,
+            ]),
+          );
           visit.partsUsed = partsUpdate.partsUsed.map((p) => ({
             productId: p.productId || undefined,
             name: p.name,
             quantity: p.quantity,
+            scanned: wasScanned.get(partKey(p)) || false,
             price: canSeeMoney(req)
               ? p.price
               : existingPrices.get(partKey(p)) || 0,
@@ -3118,6 +3138,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         } else if (canSeeMoney(req) && req.body.totalAmount !== undefined) {
           visit.totalAmount = req.body.totalAmount;
+        }
+        // Cashier check: catalogue parts must be barcode-scanned before work starts.
+        // Admin and Manager can override (e.g. scanner broken).
+        if (
+          visit.status === "working" &&
+          previousStatus !== "working" &&
+          !["Admin", "Manager"].includes((req as any).session.userRole)
+        ) {
+          const unscanned = (visit.partsUsed || []).filter(
+            (p: any) => p.productId && !p.scanned,
+          );
+          if (unscanned.length) {
+            return res.status(400).json({
+              error: `Scan these parts at the counter before work starts: ${unscanned.map((p: any) => p.name).join(", ")}`,
+            });
+          }
         }
         if (partsUpdate.partsSource !== undefined)
           visit.partsSource = partsUpdate.partsSource || undefined;
@@ -7281,11 +7317,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(404).json({ error: "Vehicle not found" });
         }
 
-        const invoiceSeq = await getNextSequence("invoice");
-        const invoiceNumber = `INV/${new Date().getFullYear()}/${String(invoiceSeq).padStart(4, "0")}`;
-
         const invoice = new Invoice({
-          invoiceNumber,
           ...ownershipFields(
             await resolveTrustedOwnership(req as any, [customer.companyId]),
           ),
@@ -7338,11 +7370,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           serviceVisitId,
           items,
           couponCode,
+          discountPercent,
           taxRate = 18,
           notes,
           terms,
-          salesPersonId,
-          labourId,
         } = req.body;
 
         // Fetch service visit
@@ -7391,6 +7422,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
 
         await validateInvoiceStock(items);
+
+        // GST comes from the product (prices include GST). Lines staff ticked by hand
+        // keep their rate; labour and custom lines have no product, so stay non-GST.
+        const productIds = items
+          .filter((i: any) => !i.hasGst && !i.isLabourCharge && /^[0-9a-f]{24}$/i.test(i.productId || ""))
+          .map((i: any) => i.productId);
+        if (productIds.length) {
+          const rates = new Map(
+            (await Product.find({ _id: { $in: productIds } }).select("gstRate").lean()).map((p: any) => [
+              String(p._id),
+              p.gstRate ?? 18,
+            ]),
+          );
+          for (const item of items) {
+            const rate = Number(rates.get(String(item.productId))) || 0;
+            if (!item.hasGst && rate > 0) {
+              item.hasGst = true;
+              item.gstPercentage = rate;
+              item.gstAmount = Math.round(((item.total * rate) / (100 + rate)) * 100) / 100;
+            }
+          }
+        }
 
         // Build customer details object with ALL fields
         const customerDetails = {
@@ -7465,29 +7518,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
 
+        // Bill-total discount in percent: the cashier (or Admin/Manager) only.
+        const percent = Number(discountPercent) || 0;
+        if (percent > 0) {
+          if (!DISCOUNT_ROLES.includes(userRole)) {
+            return res
+              .status(403)
+              .json({ error: "Only the cashier can give a discount" });
+          }
+          if (percent > 100 || discountAmount > 0) {
+            return res.status(400).json({
+              error: "Use a coupon or a discount of at most 100%, not both",
+            });
+          }
+          discountAmount = Math.round(subtotal * percent) / 100;
+          discountType = "percentage";
+          discountValue = percent;
+        }
+
         // Calculate total (tax is already included in item totals via per-item GST)
         const { totalAmount, roundOff } = roundInvoiceTotal(
           subtotal - discountAmount,
         );
         const taxAmount = 0;
 
-        const staffName = async (id: any) => {
-          if (!id) return undefined;
-          if (!/^[0-9a-f]{24}$/i.test(String(id))) {
-            throw Object.assign(new Error("Invalid staff id"), {
-              statusCode: 400,
-            });
-          }
-          const staff: any = await User.findById(id).select("name").lean();
-          if (!staff) {
-            throw Object.assign(new Error("Selected staff member not found"), {
-              statusCode: 400,
-            });
-          }
-          return staff.name as string;
-        };
-        const salesPersonName = await staffName(salesPersonId);
-        const labourName = await staffName(labourId);
+        // Sales person = whoever registered the customer; labour = the job's
+        // handlers. Both come from the system, never from the request.
+        const salesPersonName = customer.registeredBy || undefined;
+        const handlers: any[] = await User.find({
+          _id: { $in: serviceVisit.handlerIds || [] },
+        })
+          .select("name")
+          .lean();
+        const labourName = handlers.map((h) => h.name).join(", ") || undefined;
         const customerMobile = String(customer.mobileNumber || "").trim();
         const hasUsablePhone =
           customerMobile.length >= 10 && customerMobile !== "0000000000";
@@ -7523,9 +7586,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           roundOff,
           totalAmount,
           dueAmount: totalAmount,
-          salesPersonId: salesPersonId || undefined,
           salesPersonName,
-          labourId: labourId || undefined,
           labourName,
           createdBy: userId,
           status: "pending_approval",
@@ -8421,6 +8482,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 amount: totalAmount,
                 paymentMode: payments?.paymentMode || "Cash",
                 transactionId: payments?.transactionId,
+                accountNumber: payments?.accountNumber,
               },
             ];
 
@@ -8445,6 +8507,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             amount,
             paymentMode: payment.paymentMode,
             transactionId: payment.transactionId,
+            accountNumber:
+              String(payment.accountNumber || "").trim().slice(0, 40) || undefined,
             notes,
             recordedBy: userId,
             transactionDate: new Date(),

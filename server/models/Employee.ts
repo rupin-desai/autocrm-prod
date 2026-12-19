@@ -13,6 +13,7 @@ const employeeSchema = new mongoose.Schema(
         "Sales Executive",
         "HR Manager",
         "Service Staff",
+        "Cashier",
       ],
       required: true,
     },

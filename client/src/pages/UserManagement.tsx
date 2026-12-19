@@ -50,6 +50,7 @@ const roles = [
   "Sales Executive",
   "HR Manager",
   "Service Staff",
+  "Cashier",
 ];
 
 export default function UserManagement() {

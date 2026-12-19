@@ -74,6 +74,7 @@ export const ROLE_PERMISSIONS = {
     warranties: ["read", "create", "update", "delete"],
     reports: ["read"],
     notifications: ["read", "update"],
+    expenses: ["read", "create", "delete"],
     users: ["read", "create", "update", "delete"],
     suppliers: ["read", "create", "update", "delete"],
     purchaseOrders: ["read", "create", "update", "delete"],
@@ -120,6 +121,7 @@ export const ROLE_PERMISSIONS = {
     warranties: ["read", "create", "update", "delete"],
     reports: ["read"],
     notifications: ["read", "update"],
+    expenses: ["read", "create", "delete"],
     users: ["read", "create", "update", "delete"],
     suppliers: ["read", "create", "update", "delete"],
     purchaseOrders: ["read", "create", "update", "delete"],
@@ -153,6 +155,7 @@ export const ROLE_PERMISSIONS = {
     website: ["read", "update"],
   },
   "Sales Executive": {
+    products: ["read"],
     customers: ["read", "create", "update", "delete"],
     orders: ["read", "create", "update", "delete"],
     invoices: ["read", "create"],
@@ -168,6 +171,20 @@ export const ROLE_PERMISSIONS = {
     tasks: ["read", "create", "update", "delete"],
     leaves: ["read", "create", "update", "delete"],
     users: ["read", "create", "update", "delete"],
+  },
+  // Approves bills, gives % discounts, takes payments, counts cash, records expenses.
+  // Money figures (dashboard, collections, expenses) are for Admin, Manager and Cashier only.
+  Cashier: {
+    products: ["read"],
+    customers: ["read"],
+    orders: ["read"],
+    invoices: ["read", "create", "approve", "reject", "mark_paid"],
+    advancePayments: ["read", "create"],
+    inquiries: ["read"],
+    quotations: ["read", "convert"],
+    reports: ["read"],
+    notifications: ["read", "update"],
+    expenses: ["read", "create"],
   },
   "Service Staff": {
     orders: ["read", "update"],

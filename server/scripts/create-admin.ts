@@ -20,6 +20,7 @@ const userSchema = new mongoose.Schema(
         "Sales Executive",
         "HR Manager",
         "Service Staff",
+        "Cashier",
       ],
       default: "Service Staff",
     },

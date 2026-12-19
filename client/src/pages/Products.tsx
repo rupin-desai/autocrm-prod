@@ -96,6 +96,7 @@ export default function Products() {
     productName: "",
     productId: "",
     hsnNumber: "",
+    gstRate: "18",
     barcode: "",
     barcodeImage: "",
     mrp: "",
@@ -311,6 +312,7 @@ export default function Products() {
       productName: "",
       productId: "",
       hsnNumber: "",
+      gstRate: "18",
       barcode: "",
       barcodeImage: "",
       mrp: "",
@@ -448,6 +450,7 @@ export default function Products() {
       productName: product.productName || "",
       category: product.category || "",
       hsnNumber: product.hsnNumber || "",
+      gstRate: String(product.gstRate ?? 18),
       barcode: product.barcode || "",
       mrp: product.mrp,
       sellingPrice: product.sellingPrice,
@@ -594,6 +597,7 @@ export default function Products() {
       productName: formData.productName,
       productId: formData.productId || undefined,
       hsnNumber: formData.hsnNumber || undefined,
+      gstRate: Number(formData.gstRate) || 0,
       barcode: formData.barcode,
       barcodeImage: formData.barcodeImage,
       category: finalCategory,
@@ -629,6 +633,7 @@ export default function Products() {
       productName: product.productName || "",
       productId: product.productId || "",
       hsnNumber: product.hsnNumber || "",
+      gstRate: String(product.gstRate ?? 18),
       barcode: product.barcode || "",
       barcodeImage: product.barcodeImage || "",
       mrp: product.mrp?.toString() || "",
@@ -731,6 +736,7 @@ export default function Products() {
         productName: formData.productName,
         productId: formData.productId || undefined,
         hsnNumber: formData.hsnNumber || undefined,
+        gstRate: Number(formData.gstRate) || 0,
         barcode: formData.barcode,
         barcodeImage: formData.barcodeImage,
         category: finalCategory,
@@ -990,6 +996,19 @@ export default function Products() {
           }
           data-testid="input-product-hsn"
           placeholder="e.g., 8512.90.20"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="gstRate">GST % (included in price)</Label>
+        <Input
+          id="gstRate"
+          type="number"
+          min="0"
+          max="100"
+          value={formData.gstRate}
+          onChange={(e) => setFormData({ ...formData, gstRate: e.target.value })}
+          data-testid="input-product-gst"
         />
       </div>
 

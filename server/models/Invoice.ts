@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { nextFyNumber } from "../utils/documentNumber";
 
 const invoiceItemSchema = new mongoose.Schema(
   {
@@ -35,6 +36,8 @@ const paymentEntrySchema = new mongoose.Schema(
       required: true,
     },
     transactionId: { type: String },
+    // Account / UPI ID the money landed in, so staff can verify it.
+    accountNumber: { type: String },
     transactionDate: { type: Date, default: Date.now },
     notes: { type: String },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
@@ -179,9 +182,7 @@ const invoiceSchema = new mongoose.Schema(
     },
     salesExecutiveId: { type: mongoose.Schema.Types.ObjectId, ref: "Employee" },
     // Printed under Bill To; names are snapshots like customerDetails.
-    salesPersonId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     salesPersonName: { type: String },
-    labourId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     labourName: { type: String },
 
     // Notifications
@@ -207,26 +208,10 @@ const invoiceSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-// Auto-generate invoice number on save
+// Auto-generate invoice number on save (BILL-MCW/001/26-27, atomic counter)
 invoiceSchema.pre("save", async function (next) {
   if (!this.invoiceNumber) {
-    const currentYear = new Date().getFullYear();
-    const lastInvoice = await mongoose
-      .model("Invoice")
-      .findOne({
-        invoiceNumber: new RegExp(`^INV/${currentYear}/`),
-      })
-      .sort({ createdAt: -1 });
-
-    let nextNumber = 1;
-    if (lastInvoice && lastInvoice.invoiceNumber) {
-      const lastNumber = parseInt(
-        lastInvoice.invoiceNumber.split("/").pop() || "0",
-      );
-      nextNumber = lastNumber + 1;
-    }
-
-    this.invoiceNumber = `INV/${currentYear}/${String(nextNumber).padStart(4, "0")}`;
+    this.invoiceNumber = await nextFyNumber("BILL-MCW/", "invoice");
   }
   next();
 });

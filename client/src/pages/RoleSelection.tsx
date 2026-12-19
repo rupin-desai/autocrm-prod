@@ -58,6 +58,12 @@ const roles: RoleOption[] = [
     description: "Customer support and service",
     icon: <Headphones className="h-6 w-6" />,
   },
+  {
+    id: "Cashier",
+    name: "Cashier",
+    description: "Approve bills, discounts, payments and cash",
+    icon: <ShoppingCart className="h-6 w-6" />,
+  },
 ];
 
 export default function RoleSelection() {

@@ -954,6 +954,7 @@ export default function Employees() {
                         Sales Executive
                       </SelectItem>
                       <SelectItem value="HR Manager">HR Manager</SelectItem>
+                      <SelectItem value="Cashier">Cashier</SelectItem>
                       <SelectItem value="Service Staff">
                         Service Staff
                       </SelectItem>
@@ -1607,6 +1608,7 @@ export default function Employees() {
                     </SelectItem>
                     <SelectItem value="HR Manager">HR Manager</SelectItem>
                     <SelectItem value="Service Staff">Service Staff</SelectItem>
+                    <SelectItem value="Cashier">Cashier</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

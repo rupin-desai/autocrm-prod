@@ -41,7 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Plus, Wrench, Edit, X, Receipt } from "lucide-react";
+import { Plus, Wrench, Edit, X, Receipt, ScanBarcode, Check } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDistance } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
@@ -80,6 +80,48 @@ const billedInvoice = (service: any) => {
     return null;
   return invoice;
 };
+
+// Counter / cashier scan: a barcode scanner types the code then Enter.
+function ScanBox({ visitId, onDone }: { visitId: string; onDone: (v: any) => void }) {
+  const { toast } = useToast();
+  const [code, setCode] = useState("");
+  const scan = useMutation({
+    mutationFn: async (barcode: string) =>
+      (await apiRequest("POST", `/api/service-visits/${visitId}/scan`, { barcode })).json(),
+    onSuccess: (res) => {
+      setCode("");
+      queryClient.invalidateQueries({ queryKey: ["/api/service-visits"] });
+      onDone(res.visit);
+      toast({
+        title: res.addOn ? "Add-on added, labour notified" : "Item checked",
+        description: res.product,
+      });
+    },
+    onError: (e: Error) =>
+      toast({ title: "Scan failed", description: e.message, variant: "destructive" }),
+  });
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (code.trim()) scan.mutate(code.trim());
+      }}
+    >
+      <div className="relative flex-1">
+        <ScanBarcode className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          className="pl-9"
+          placeholder="Scan item barcode to check or add"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          data-testid="input-scan-visit-item"
+        />
+      </div>
+      <Button type="submit" variant="outline" disabled={scan.isPending}>Scan</Button>
+    </form>
+  );
+}
 
 export default function ServiceVisits() {
   const { toast } = useToast();
@@ -1169,6 +1211,9 @@ export default function ServiceVisits() {
                           <th className="text-right font-medium px-3 py-2">
                             Qty
                           </th>
+                          <th className="text-center font-medium px-3 py-2">
+                            Scanned
+                          </th>
                           {canSeeMoney && (
                             <th className="text-right font-medium px-3 py-2">
                               Price
@@ -1190,6 +1235,13 @@ export default function ServiceVisits() {
                                 <td className="px-3 py-2">{part.name}</td>
                                 <td className="px-3 py-2 text-right tabular-nums">
                                   {part.quantity}
+                                </td>
+                                <td className="px-3 py-2 text-center">
+                                  {part.scanned ? (
+                                    <Check className="inline h-4 w-4 text-emerald-600" />
+                                  ) : (
+                                    "-"
+                                  )}
                                 </td>
                                 {canSeeMoney && (
                                   <td className="px-3 py-2 text-right tabular-nums">
@@ -1213,6 +1265,12 @@ export default function ServiceVisits() {
                     No parts added yet. Use Edit Service to load them from the
                     quotation or inquiry.
                   </p>
+                )}
+                {selectedService.status !== "completed" && (
+                  <ScanBox
+                    visitId={selectedService._id}
+                    onDone={setSelectedService}
+                  />
                 )}
               </div>
 

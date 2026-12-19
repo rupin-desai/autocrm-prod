@@ -49,7 +49,7 @@ export const insertVehicleSchema = z.object({
   variant: z.string().optional(),
   color: z.string().optional(),
   yearOfPurchase: z.number().optional(),
-  vehiclePhoto: z.string().min(1, "Vehicle photo is required"),
+  vehiclePhoto: z.string().optional(),
   isNewVehicle: z.boolean().optional(),
   chassisNumber: z.string().optional(),
   fittingCharge: z.coerce.number().min(0).optional().default(0),

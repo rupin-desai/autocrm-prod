@@ -11,7 +11,7 @@ const registrationVehicleSchema = new mongoose.Schema(
     variant: { type: String, default: null },
     color: { type: String, default: null },
     yearOfPurchase: { type: Number, default: null },
-    vehiclePhoto: { type: String, required: true },
+    vehiclePhoto: { type: String, default: "" },
     isNewVehicle: { type: Boolean, default: false },
     chassisNumber: { type: String, default: null },
     fittingCharge: { type: Number, default: 0, min: 0 },

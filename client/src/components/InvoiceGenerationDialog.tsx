@@ -41,6 +41,8 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/lib/auth";
+import { BarcodeScanInput } from "@/components/BarcodeScanInput";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Plus, Minus, Tag, Calculator, Receipt } from "lucide-react";
 
@@ -74,8 +76,6 @@ const invoiceFormSchema = z.object({
   couponCode: z.string().optional(),
   notes: z.string().optional(),
   terms: z.string().optional(),
-  salesPersonId: z.string().optional(),
-  labourId: z.string().optional(),
 });
 
 type InvoiceFormValues = z.infer<typeof invoiceFormSchema>;
@@ -93,6 +93,11 @@ export function InvoiceGenerationDialog({
 }: InvoiceGenerationDialogProps) {
   const { toast } = useToast();
   const [couponValidation, setCouponValidation] = useState<any>(null);
+  const { user } = useAuth();
+  const canDiscount = ["Admin", "Manager", "Cashier"].includes(user?.role || "");
+  const [discountPct, setDiscountPct] = useState("");
+  const percentOff = (subtotal: number) =>
+    canDiscount ? Math.round(subtotal * (Math.min(100, Number(discountPct) || 0))) / 100 : 0;
   const [calculatedTotals, setCalculatedTotals] = useState({
     subtotal: 0,
     discount: 0,
@@ -126,27 +131,8 @@ export function InvoiceGenerationDialog({
       couponCode: "",
       notes: "",
       terms: "Payment due within 30 days",
-      salesPersonId: "",
-      labourId: "",
     },
   });
-
-  const { data: allStaff = [] } = useQuery<any[]>({
-    queryKey: ["/api/service-handlers?all=1"],
-    enabled: open,
-  });
-  const { data: serviceStaff = [] } = useQuery<any[]>({
-    queryKey: ["/api/service-handlers"],
-    enabled: open,
-  });
-
-  // Labour defaults to the visit's first service handler.
-  useEffect(() => {
-    const first = serviceVisit?.handlerIds?.[0];
-    if (first && !form.getValues("labourId")) {
-      form.setValue("labourId", String(first._id || first));
-    }
-  }, [serviceVisit?._id]);
 
   const activeProductSearch =
     Object.values(productSearchQueries)
@@ -367,7 +353,8 @@ export function InvoiceGenerationDialog({
 
   useEffect(() => {
     const subtotal = items.reduce((sum, item) => sum + (item.total || 0), 0);
-    const discount = couponValidation?.coupon?.discountAmount || 0;
+    const discount =
+      (couponValidation?.coupon?.discountAmount || 0) + percentOff(subtotal);
     const total = subtotal - discount;
 
     setCalculatedTotals({
@@ -376,7 +363,7 @@ export function InvoiceGenerationDialog({
       taxAmount: 0,
       total,
     });
-  }, [items, couponValidation]);
+  }, [items, couponValidation, discountPct]);
 
   const validateCouponMutation = useMutation({
     mutationFn: async (code: string) => {
@@ -412,6 +399,7 @@ export function InvoiceGenerationDialog({
         {
           serviceVisitId: serviceVisit._id,
           ...data,
+          discountPercent: canDiscount ? Number(discountPct) || 0 : 0,
         },
       );
       return response.json();
@@ -455,6 +443,36 @@ export function InvoiceGenerationDialog({
     ]);
   };
 
+  // Scanned product: same product again adds one to the quantity, else a new line.
+  const addScannedProduct = (p: any) => {
+    const current = form.getValues("items");
+    const at = current.findIndex((it) => it.productId === p._id);
+    if (at >= 0) {
+      form.setValue(`items.${at}.quantity`, (Number(current[at].quantity) || 0) + 1);
+      updateItemTotal(at);
+      return;
+    }
+    const price = Number(p.sellingPrice) || 0;
+    form.setValue("items", [
+      ...current,
+      {
+        type: "product" as const,
+        productId: p._id,
+        name: p.productName || p.name || "Unknown",
+        isLabourCharge: false,
+        quantity: 1,
+        unitPrice: price,
+        total: price,
+        // GST rate is stored on the product; the price already includes it.
+        hasGst: (p.gstRate ?? 18) > 0,
+        gstPercentage: p.gstRate ?? 18,
+        gstAmount: (price * (p.gstRate ?? 18)) / (100 + (p.gstRate ?? 18)),
+        hasWarranty: false,
+        warrantyCards: [],
+      },
+    ]);
+  };
+
   const addLabourCharge = () => {
     const currentItems = form.getValues("items");
     form.setValue("items", [
@@ -490,7 +508,8 @@ export function InvoiceGenerationDialog({
       (sum, item) => sum + (item.total || 0),
       0,
     );
-    const discount = couponValidation?.coupon?.discountAmount || 0;
+    const discount =
+      (couponValidation?.coupon?.discountAmount || 0) + percentOff(subtotal);
     const total = subtotal - discount;
 
     setCalculatedTotals({
@@ -629,6 +648,8 @@ export function InvoiceGenerationDialog({
                       </Button>
                     </div>
                   </div>
+
+                  <BarcodeScanInput onProduct={addScannedProduct} />
 
                   <div className="hidden md:block border rounded-lg overflow-x-auto">
                     <Table>
@@ -1318,6 +1339,22 @@ export function InvoiceGenerationDialog({
                     </div>
                   </div>
 
+                  {canDiscount && (
+                    <div className="sm:max-w-[12rem]">
+                      <FormLabel>Bill discount %</FormLabel>
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={discountPct}
+                        onChange={(e) => setDiscountPct(e.target.value)}
+                        placeholder="0"
+                        disabled={!!couponValidation}
+                        data-testid="input-discount-percent"
+                      />
+                    </div>
+                  )}
+
                   {couponValidation && (
                     <Badge variant="default" data-testid="badge-coupon-applied">
                       Coupon Applied:{" "}
@@ -1392,46 +1429,6 @@ export function InvoiceGenerationDialog({
             <Card>
               <CardContent className="pt-6">
                 <div className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {(
-                      [
-                        ["salesPersonId", "Sales Person", allStaff],
-                        ["labourId", "Labour", serviceStaff],
-                      ] as const
-                    ).map(([name, label, staff]) => (
-                      <FormField
-                        key={name}
-                        control={form.control}
-                        name={name}
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{label}</FormLabel>
-                            <Select
-                              value={field.value || "none"}
-                              onValueChange={(v) =>
-                                field.onChange(v === "none" ? "" : v)
-                              }
-                            >
-                              <FormControl>
-                                <SelectTrigger data-testid={`select-${name}`}>
-                                  <SelectValue placeholder={`Select ${label}`} />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                <SelectItem value="none">None</SelectItem>
-                                {staff.map((s: any) => (
-                                  <SelectItem key={s._id} value={String(s._id)}>
-                                    {s.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </FormItem>
-                        )}
-                      />
-                    ))}
-                  </div>
-
                   <FormField
                     control={form.control}
                     name="notes"

@@ -113,8 +113,9 @@ export function computeQuotationTotals(items: any[]) {
     const gross = round2(quantity * rate);
     const discountAmount = round2((gross * discountPercent) / 100);
     const net = round2(gross - discountAmount);
-    const taxAmount = round2((net * taxPercent) / 100);
-    const total = round2(net + taxAmount);
+    // Prices include GST (same as the invoice): tax is the part inside the price.
+    const taxAmount = round2((net * taxPercent) / (100 + taxPercent));
+    const total = net;
 
     subtotal += gross;
     totalDiscount += discountAmount;
@@ -137,7 +138,7 @@ export function computeQuotationTotals(items: any[]) {
     subtotal: round2(subtotal),
     totalDiscount: round2(totalDiscount),
     totalTax: round2(totalTax),
-    grandTotal: round2(subtotal - totalDiscount + totalTax),
+    grandTotal: round2(subtotal - totalDiscount),
   };
 }
 
