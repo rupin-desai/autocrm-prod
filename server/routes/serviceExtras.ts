@@ -63,7 +63,8 @@ export function registerServiceExtrasRoutes(app: Express) {
    * Cashier / counter scan: scanning a part's barcode marks it checked on the job.
    * A barcode that is not on the job is an add-on: it is added, and labour is told.
    */
-  app.post("/api/service-visits/:id/scan", requireAuth, requirePermission("orders", "update"), async (req, res) => {
+  // Labour cannot tick their own parts: only counter / sales / management scan.
+  app.post("/api/service-visits/:id/scan", requireAuth, requireRole("Admin", "Manager", "Sales Executive", "Cashier"), async (req, res) => {
     try {
       const code = String(req.body?.barcode || "").trim();
       if (!code) return res.status(400).json({ error: "Barcode is required" });

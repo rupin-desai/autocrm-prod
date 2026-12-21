@@ -1266,7 +1266,7 @@ export default function ServiceVisits() {
                     quotation or inquiry.
                   </p>
                 )}
-                {selectedService.status !== "completed" && (
+                {selectedService.status !== "completed" && user?.role !== "Service Staff" && (
                   <ScanBox
                     visitId={selectedService._id}
                     onDone={setSelectedService}

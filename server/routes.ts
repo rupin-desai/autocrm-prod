@@ -2680,7 +2680,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get completed services for manual invoice creation (must come before :id routes)
   app.get("/api/service-visits/completed", requireAuth, async (req, res) => {
     try {
-      const completed = (await ServiceVisit.find({ status: "completed" })
+      const isLabour = (req as any).session.userRole === "Service Staff";
+      const completed = (await ServiceVisit.find({
+        status: "completed",
+        ...(isLabour ? { handlerIds: (req as any).session.userId } : {}),
+      })
         .populate("customerId")
         .lean()) as any[];
 
@@ -3001,6 +3005,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     requirePermission("orders", "update"),
     async (req, res) => {
       try {
+        if (
+          (req as any).session.userRole === "Service Staff" &&
+          !(await ServiceVisit.exists({
+            _id: req.params.id,
+            handlerIds: (req as any).session.userId,
+          }))
+        ) {
+          return res.status(403).json({ error: "This job is not assigned to you" });
+        }
         // Truncate base64 images for cleaner logging
         const logBody = { ...req.body };
         if (logBody.beforeImages) {
@@ -3845,7 +3858,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     requirePermission("notifications", "read"),
     async (req, res) => {
       try {
-        const notifications = await Notification.find()
+        const filter: any = {};
+        if ((req as any).session.userRole === "Service Staff") {
+          const mine = await ServiceVisit.find({
+            handlerIds: (req as any).session.userId,
+          }).distinct("_id");
+          Object.assign(filter, { targetRole: "Service Staff", relatedId: { $in: mine } });
+        }
+        const notifications = await Notification.find(filter)
           .sort({ createdAt: -1 })
           .limit(50);
         res.json(notifications);

@@ -187,6 +187,7 @@ export const ROLE_PERMISSIONS = {
     expenses: ["read", "create"],
   },
   "Service Staff": {
+    notifications: ["read", "update"],
     orders: ["read", "update"],
     supportTickets: ["read", "create", "update"],
     feedbacks: ["read", "create"],
