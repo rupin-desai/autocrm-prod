@@ -58,6 +58,8 @@ interface Invoice {
   _id: string;
   invoiceNumber: string;
   customerName?: string;
+  salesPersonName?: string;
+  labourName?: string;
   customerId: { fullName: string; mobileNumber: string; email: string };
   customerDetails?: {
     fullName: string;
@@ -528,6 +530,13 @@ export default function Invoices() {
                         <div className="text-sm text-muted-foreground">
                           {invoice.customerId?.fullName || invoice.customerName}
                         </div>
+                        {(invoice.salesPersonName || invoice.labourName) && (
+                          <div className="text-xs text-muted-foreground" data-testid={`text-staff-m-${invoice._id}`}>
+                            {invoice.salesPersonName && `Sales: ${invoice.salesPersonName}`}
+                            {invoice.salesPersonName && invoice.labourName && " · "}
+                            {invoice.labourName && `Labour: ${invoice.labourName}`}
+                          </div>
+                        )}
                         <div className="text-xs text-muted-foreground mt-1">
                           {formatInvoiceDate(invoice.createdAt)}
                         </div>
@@ -716,6 +725,13 @@ export default function Invoices() {
                       </TableCell>
                       <TableCell>
                         {invoice.customerId?.fullName || invoice.customerName}
+                        {(invoice.salesPersonName || invoice.labourName) && (
+                          <div className="text-xs text-muted-foreground" data-testid={`text-staff-d-${invoice._id}`}>
+                            {invoice.salesPersonName && `Sales: ${invoice.salesPersonName}`}
+                            {invoice.salesPersonName && invoice.labourName && " · "}
+                            {invoice.labourName && `Labour: ${invoice.labourName}`}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         ₹{invoice.totalAmount.toLocaleString()}

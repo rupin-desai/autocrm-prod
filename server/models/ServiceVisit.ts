@@ -21,13 +21,22 @@ const serviceVisitSchema = new mongoose.Schema(
     vehicleReg: { type: String, required: true },
     status: {
       type: String,
-      enum: ["inquired", "working", "waiting", "completed"],
+      enum: ["inquired", "charges", "ready", "working", "waiting", "completed"],
       default: "inquired",
     },
+    // Salesman added items mid-job and asked the cashier to scan them.
+    scanRequested: { type: Boolean, default: false },
     handlerIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     notes: String,
-    // Separate labour/fitting amount; invoice/GST calculations remain elsewhere.
+    // Total labour amount: the sum of `services` charges when services are set.
     fittingCharge: { type: Number, default: 0, min: 0 },
+    // Work the labour must do, each with its own charge. Workers see names only.
+    services: [
+      {
+        name: { type: String, required: true, trim: true },
+        charge: { type: Number, default: 0, min: 0 },
+      },
+    ],
     // Parts planned for / fitted on this job. productId is optional so parts
     // quoted or inquired about outside the catalogue can still be tracked.
     partsUsed: [
@@ -50,6 +59,8 @@ const serviceVisitSchema = new mongoose.Schema(
     invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: "Invoice" },
     stageTimestamps: {
       inquired: Date,
+      charges: Date,
+      ready: Date,
       working: Date,
       waiting: Date,
       completed: Date,

@@ -11,6 +11,7 @@ interface CreateNotificationParams {
   type: NotificationType;
   targetRole?: string;
   relatedId?: string;
+  link?: string;
 }
 
 export async function createNotification(params: CreateNotificationParams) {
@@ -21,6 +22,7 @@ export async function createNotification(params: CreateNotificationParams) {
       read: false,
       targetRole: params.targetRole,
       relatedId: params.relatedId,
+      link: params.link,
     });
     return notification;
   } catch (error) {
@@ -78,22 +80,26 @@ export async function notifyServiceVisitStatus(
   customerName: string,
   newStatus: string,
 ) {
-  const statusMessages: Record<string, string> = {
-    inquired: `New service inquiry from ${customerName}`,
-    working: `Service work started for ${customerName}`,
-    completed: `Service completed for ${customerName}`,
-    waiting: `Service waiting for parts - ${customerName}`,
+  // Each phase tells the next person in the workflow.
+  const steps: Record<string, [string, string]> = {
+    inquired: ["Service Staff", `New service inquiry from ${customerName}`],
+    charges: ["Cashier", `${visit.vehicleReg} (${customerName}): scan the products and add the labour charges`],
+    ready: ["Sales Executive", `${visit.vehicleReg} (${customerName}): scanned and priced, check the amount and send to labour`],
+    working: ["Service Staff", `New job for you: ${visit.vehicleReg} (${customerName})`],
+    waiting: ["Service Staff", `Service waiting for parts - ${customerName}`],
+    completed: ["Cashier", `${visit.vehicleReg} (${customerName}): work complete, ready for billing`],
   };
-
-  const message =
-    statusMessages[newStatus] ||
-    `Service status updated for ${customerName}: ${newStatus}`;
+  const [targetRole, message] = steps[newStatus] || [
+    "Service Staff",
+    `Service status updated for ${customerName}: ${newStatus}`,
+  ];
 
   await createNotification({
     message,
     type: "info",
-    targetRole: "Service Staff",
+    targetRole,
     relatedId: visit._id,
+    link: "/visits",
   });
 }
 

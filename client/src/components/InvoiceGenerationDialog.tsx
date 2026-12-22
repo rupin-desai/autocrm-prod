@@ -322,8 +322,25 @@ export function InvoiceGenerationDialog({
       warrantyCards: [],
     };
 
+    // One labour line per service set at the counter; else the single total.
+    const serviceLines = (serviceVisit?.services || []).filter((x: any) => x.name);
+    const labourItems = serviceLines.length
+      ? serviceLines.map((x: any) => ({
+          ...labourChargeItem,
+          name: x.name,
+          unitPrice: Number(x.charge) || 0,
+          total: Number(x.charge) || 0,
+        }))
+      : [
+          {
+            ...labourChargeItem,
+            unitPrice: Number(serviceVisit?.fittingCharge) || 0,
+            total: Number(serviceVisit?.fittingCharge) || 0,
+          },
+        ];
+
     const allItems = [
-      labourChargeItem,
+      ...labourItems,
       ...partsUsedItems,
       ...uniqueSuggestedItems,
     ];

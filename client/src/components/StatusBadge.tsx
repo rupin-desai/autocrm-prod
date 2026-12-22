@@ -2,7 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { CheckCircle, Clock, AlertCircle, Loader2 } from "lucide-react";
 
-type ServiceStatus = "inquired" | "working" | "waiting" | "completed";
+type ServiceStatus = "inquired" | "charges" | "ready" | "working" | "waiting" | "completed";
 type StockStatus = "in_stock" | "low_stock" | "out_of_stock";
 type PaymentStatus = "paid" | "partial" | "due";
 
@@ -20,23 +20,35 @@ const serviceStatusConfig = {
     className:
       "bg-status-inquired/10 text-status-inquired border-status-inquired/20",
   },
+  charges: {
+    label: "Scan & Charges",
+    phase: "Phase 2",
+    icon: Clock,
+    className: "bg-cyan-500/10 text-cyan-700 border-cyan-500/20",
+  },
+  ready: {
+    label: "Ready for Labour",
+    phase: "Phase 3",
+    icon: Clock,
+    className: "bg-lime-500/10 text-lime-700 border-lime-500/20",
+  },
   waiting: {
     label: "Waiting for Parts",
-    phase: "Phase 3",
+    phase: "Phase 4",
     icon: AlertCircle,
     className:
       "bg-status-waiting/10 text-status-waiting border-status-waiting/20",
   },
   working: {
     label: "Working",
-    phase: "Phase 2",
+    phase: "Phase 4",
     icon: Loader2,
     className:
       "bg-status-working/10 text-status-working border-status-working/20",
   },
   completed: {
     label: "Completed",
-    phase: "Phase 4",
+    phase: "Phase 5",
     icon: CheckCircle,
     className:
       "bg-status-completed/10 text-status-completed border-status-completed/20",

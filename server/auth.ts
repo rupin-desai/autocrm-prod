@@ -177,7 +177,7 @@ export const ROLE_PERMISSIONS = {
   Cashier: {
     products: ["read"],
     customers: ["read"],
-    orders: ["read"],
+    orders: ["read", "update"],
     invoices: ["read", "create", "approve", "reject", "mark_paid"],
     advancePayments: ["read", "create"],
     inquiries: ["read"],

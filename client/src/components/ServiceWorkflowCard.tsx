@@ -7,7 +7,7 @@ import { Clock, Package, IndianRupee, FileText, Eye, Edit } from "lucide-react";
 interface ServiceWorkflowCardProps {
   customerName: string;
   vehicleReg: string;
-  status: "inquired" | "working" | "waiting" | "completed";
+  status: "inquired" | "charges" | "ready" | "working" | "waiting" | "completed";
   handlers: string[];
   startTime: string;
   totalAmount?: number;
@@ -53,6 +53,10 @@ export function ServiceWorkflowCard({
     switch (status) {
       case "inquired":
         return "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/50";
+      case "charges":
+        return "bg-cyan-50 dark:bg-cyan-950/20 border-cyan-200 dark:border-cyan-900/50";
+      case "ready":
+        return "bg-lime-50 dark:bg-lime-950/20 border-lime-200 dark:border-lime-900/50";
       case "working":
         return "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/50";
       case "waiting":

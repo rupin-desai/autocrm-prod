@@ -98,10 +98,37 @@ export function registerServiceExtrasRoutes(app: Express) {
           link: "/visits",
         });
       }
+      // The cashier's scan request is answered once every catalogue part is checked.
+      if (!visit.partsUsed.some((p: any) => p.productId && !p.scanned)) visit.scanRequested = false;
       await visit.save();
       res.json({ addOn, product: product.productName, visit });
     } catch (error) {
       handleRouteError(res, error, "Failed to scan item");
+    }
+  });
+
+  // Salesman added items while the job is in progress: ask the cashier to scan them.
+  app.post("/api/service-visits/:id/request-scan", requireAuth, requireRole("Admin", "Manager", "Sales Executive", "Cashier"), async (req, res) => {
+    try {
+      const visit: any = await ServiceVisit.findById(req.params.id);
+      if (!visit) return res.status(404).json({ error: "Service visit not found" });
+      if (visit.status === "completed") {
+        return res.status(400).json({ error: "This job is already completed" });
+      }
+      visit.scanRequested = true;
+      await visit.save();
+      await visit.populate("customerId");
+      await visit.populate("handlerIds");
+      await Notification.create({
+        message: `${visit.vehicleReg}: new items were added, please scan them`,
+        type: "info",
+        targetRole: "Cashier",
+        relatedId: visit._id,
+        link: "/visits",
+      });
+      res.json(visit);
+    } catch (error) {
+      handleRouteError(res, error, "Failed to request scan");
     }
   });
 }

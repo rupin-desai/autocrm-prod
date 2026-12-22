@@ -204,6 +204,12 @@ export const servicePartSchema = z.object({
   price: z.coerce.number().min(0).default(0),
 });
 
+// A job line: what labour must do and its charge.
+export const serviceLineSchema = z.object({
+  name: z.string().trim().min(1, "Service name is required").max(120),
+  charge: z.coerce.number().min(0, "Charge cannot be negative").default(0),
+});
+
 export const updateServiceVisitPartsSchema = z.object({
   partsUsed: z.array(servicePartSchema).optional(),
   partsSource: z

@@ -115,8 +115,7 @@ export function ServicePartsEditor({
   disabled,
 }: ServicePartsEditorProps) {
   const { user } = useAuth();
-  const canSeeMoney =
-    user?.role === "Admin" || user?.role === "Sales Executive";
+  const canSeeMoney = ["Admin", "Sales Executive", "Cashier"].includes(user?.role || "");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [customName, setCustomName] = useState("");

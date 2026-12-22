@@ -152,7 +152,7 @@ export default function Dashboard() {
   const activeServices =
     serviceVisits
       ?.filter((visit: any) =>
-        ["inquired", "working", "waiting"].includes(visit.status),
+        ["inquired", "charges", "ready", "working", "waiting"].includes(visit.status),
       )
       .slice(0, 3) || [];
 

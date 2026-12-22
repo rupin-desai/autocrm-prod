@@ -9,6 +9,14 @@ import {
   type PartsLink,
   type ServicePart,
 } from "@/components/ServicePartsEditor";
+import {
+  ServiceLinesEditor,
+  cleanServiceLines,
+  servicesSignature,
+  toServiceLines,
+  type ServiceLine,
+} from "@/components/ServiceLinesEditor";
+import { ServiceNextStep } from "@/components/ServiceNextStep";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -138,7 +146,7 @@ export default function ServiceVisits() {
   const [selectedHandlers, setSelectedHandlers] = useState<string[]>([]);
   const [beforeImages, setBeforeImages] = useState<string[]>([]);
   const [afterImages, setAfterImages] = useState<string[]>([]);
-  const [fittingCharge, setFittingCharge] = useState<number>(0);
+  const [serviceLines, setServiceLines] = useState<ServiceLine[]>([]);
   const [parts, setParts] = useState<ServicePart[]>([]);
   const [partsLink, setPartsLink] = useState<PartsLink>({ partsSource: null });
   const [customerVehicles, setCustomerVehicles] = useState<any[]>([]);
@@ -153,8 +161,8 @@ export default function ServiceVisits() {
   });
 
   const canDelete = hasPermission(user, "orders", "delete");
-  const canSeeMoney =
-    user?.role === "Admin" || user?.role === "Sales Executive";
+  const canSeeMoney = ["Admin", "Sales Executive", "Cashier"].includes(user?.role || "");
+  const isLabour = user?.role === "Service Staff";
 
   const {
     data: serviceVisits = [],
@@ -217,7 +225,7 @@ export default function ServiceVisits() {
       handlerIds,
       parts,
       partsLink,
-      fittingCharge,
+      services,
     }: {
       id: string;
       status: string;
@@ -226,7 +234,7 @@ export default function ServiceVisits() {
       handlerIds?: string[];
       parts?: ServicePart[];
       partsLink?: PartsLink;
-      fittingCharge?: number;
+      services?: ServiceLine[];
     }) => {
       console.log("🚀 [FRONTEND] Sending update request:", {
         id,
@@ -254,7 +262,7 @@ export default function ServiceVisits() {
           quotationId: partsLink.quotationId,
           inquiryId: partsLink.inquiryId,
         }),
-        ...(canSeeMoney && { fittingCharge }),
+        ...(services && { services }),
       });
       const data = await response.json();
       console.log("✅ [FRONTEND] Update response received:", data);
@@ -285,7 +293,7 @@ export default function ServiceVisits() {
       setAfterImages(updatedVisit.afterImages || []);
       setParts((updatedVisit.partsUsed || []).map(toServicePart));
       setPartsLink(linkOf(updatedVisit));
-      setFittingCharge(Number(updatedVisit.fittingCharge) || 0);
+      setServiceLines(toServiceLines(updatedVisit.services));
 
       setIsEditDialogOpen(false);
 
@@ -407,7 +415,7 @@ export default function ServiceVisits() {
     setAfterImages(service.afterImages || []);
     setParts((service.partsUsed || []).map(toServicePart));
     setPartsLink(linkOf(service));
-    setFittingCharge(Number(service.fittingCharge) || 0);
+    setServiceLines(toServiceLines(service.services));
     setIsEditDialogOpen(true);
   };
 
@@ -419,8 +427,12 @@ export default function ServiceVisits() {
   const handleStatusUpdate = () => {
     if (!selectedService || !selectedStatus) return;
 
-    // Validate service handlers - only required for non-inquired statuses
-    if (selectedStatus !== "inquired" && selectedHandlers.length === 0) {
+    // A worker must be handed the job before work starts (labour is the handler already).
+    if (
+      !isLabour &&
+      !["inquired", "charges", "ready"].includes(selectedStatus) &&
+      selectedHandlers.length === 0
+    ) {
       toast({
         title: "Validation Error",
         description:
@@ -431,7 +443,7 @@ export default function ServiceVisits() {
     }
 
     // Validate mandatory image uploads based on phase
-    if (selectedStatus === "working" || selectedStatus === "waiting") {
+    if (selectedStatus === "waiting" || selectedStatus === "completed") {
       if (beforeImages.length === 0) {
         toast({
           title: "Validation Error",
@@ -465,6 +477,10 @@ export default function ServiceVisits() {
         partsSignature((selectedService.partsUsed || []).map(toServicePart)) ||
       !sameLink(partsLink, linkOf(selectedService));
 
+    const servicesChanged =
+      servicesSignature(serviceLines) !==
+      servicesSignature(toServiceLines(selectedService.services));
+
     if (
       selectedStatus === selectedService.status &&
       JSON.stringify(beforeImages) ===
@@ -472,7 +488,8 @@ export default function ServiceVisits() {
       JSON.stringify(afterImages) ===
         JSON.stringify(selectedService.afterImages || []) &&
       !handlersChanged &&
-      !partsChanged
+      !partsChanged &&
+      !servicesChanged
     ) {
       toast({
         title: "No Changes",
@@ -489,7 +506,7 @@ export default function ServiceVisits() {
       afterImages,
       handlerIds: selectedHandlers,
       ...(partsChanged && { parts, partsLink }),
-      ...(canSeeMoney && { fittingCharge }),
+      ...(servicesChanged && { services: cleanServiceLines(serviceLines) }),
     });
   };
 
@@ -637,6 +654,8 @@ export default function ServiceVisits() {
 
   const servicesByStage = {
     inquired: serviceVisits.filter((v: any) => v.status === "inquired"),
+    charges: serviceVisits.filter((v: any) => v.status === "charges"),
+    ready: serviceVisits.filter((v: any) => v.status === "ready"),
     working: serviceVisits.filter((v: any) => v.status === "working"),
     waiting: serviceVisits.filter((v: any) => v.status === "waiting"),
     completed: serviceVisits.filter((v: any) => v.status === "completed"),
@@ -651,23 +670,37 @@ export default function ServiceVisits() {
       color: "text-blue-700 dark:text-blue-400",
     },
     {
+      id: "charges",
+      label: "Cashier: Scan & Labour Charges",
+      phase: "Phase 2",
+      count: servicesByStage.charges.length,
+      color: "text-cyan-700 dark:text-cyan-400",
+    },
+    {
+      id: "ready",
+      label: "Salesman: Check Amount & Send to Labour",
+      phase: "Phase 3",
+      count: servicesByStage.ready.length,
+      color: "text-lime-700 dark:text-lime-400",
+    },
+    {
       id: "working",
       label: "Working",
-      phase: "Phase 2",
+      phase: "Phase 4",
       count: servicesByStage.working.length,
       color: "text-amber-700 dark:text-amber-400",
     },
     {
       id: "waiting",
-      label: "Waiting",
-      phase: "Phase 3",
+      label: "Waiting (on hold)",
+      phase: "Phase 4",
       count: servicesByStage.waiting.length,
       color: "text-purple-700 dark:text-purple-400",
     },
     {
       id: "completed",
-      label: "Completed",
-      phase: "Phase 4",
+      label: "Completed (send to billing)",
+      phase: "Phase 5",
       count: servicesByStage.completed.length,
       color: "text-green-700 dark:text-green-400",
     },
@@ -1022,7 +1055,7 @@ export default function ServiceVisits() {
                             new Date(),
                             { addSuffix: true },
                           )}
-                          totalAmount={service.totalAmount}
+                          totalAmount={(service.totalAmount || 0) + (service.fittingCharge || 0)}
                           showAmounts={canSeeMoney}
                           partsCount={service.partsUsed?.length || 0}
                           partNames={(service.partsUsed || []).map(
@@ -1070,6 +1103,12 @@ export default function ServiceVisits() {
 
           {selectedService && (
             <div className="space-y-6">
+              <ServiceNextStep
+                visit={selectedService}
+                role={user?.role || ""}
+                workers={employees}
+                onDone={setSelectedService}
+              />
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-muted/50 rounded-lg">
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">
@@ -1170,20 +1209,33 @@ export default function ServiceVisits() {
                       </span>
                     </div>
                     {canSeeMoney &&
-                      selectedService.totalAmount !== undefined &&
-                      selectedService.totalAmount > 0 && (
+                      (selectedService.totalAmount || 0) + (selectedService.fittingCharge || 0) > 0 && (
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">
                             Total Amount:
                           </span>
                           <span className="font-medium">
-                            {formatINR(selectedService.totalAmount)}
+                            {formatINR((selectedService.totalAmount || 0) + (selectedService.fittingCharge || 0))}
                           </span>
                         </div>
                       )}
                   </div>
                 </div>
               </div>
+
+              {(selectedService.services || []).length > 0 && (
+                <div className="space-y-1" data-testid="view-services">
+                  <Label className="text-sm font-medium">Services to do</Label>
+                  <ul className="text-sm">
+                    {selectedService.services.map((x: any, k: number) => (
+                      <li key={k} className="flex justify-between border-b py-1">
+                        <span>{x.name}</span>
+                        {canSeeMoney && <span>{formatINR(x.charge)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -1491,14 +1543,24 @@ export default function ServiceVisits() {
                       <SelectValue placeholder="Select new status" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem key="inquired" value="inquired">
-                        Inquired
-                      </SelectItem>
+                      {!isLabour && (
+                        <>
+                          <SelectItem key="inquired" value="inquired">
+                            Phase 1 - Inquired
+                          </SelectItem>
+                          <SelectItem key="charges" value="charges">
+                            Phase 2 - Cashier: Scan & Labour Charges
+                          </SelectItem>
+                          <SelectItem key="ready" value="ready">
+                            Phase 3 - Salesman: Send to Labour
+                          </SelectItem>
+                        </>
+                      )}
                       <SelectItem key="working" value="working">
-                        Working
+                        Phase 4 - Working
                       </SelectItem>
                       <SelectItem key="waiting" value="waiting">
-                        Waiting
+                        Phase 4 - Waiting (on hold)
                       </SelectItem>
                       <SelectItem key="completed" value="completed">
                         Completed
@@ -1508,6 +1570,7 @@ export default function ServiceVisits() {
                 </div>
               </div>
 
+              {!isLabour && (
               <div className="space-y-2">
                 <Label>Service Handlers * (Select one or more)</Label>
                 <div className="border rounded-md p-4 space-y-3 max-h-48 overflow-y-auto">
@@ -1561,7 +1624,9 @@ export default function ServiceVisits() {
                   </p>
                 )}
               </div>
+              )}
 
+              {!isLabour && (
               <ServicePartsEditor
                 visitId={selectedService._id}
                 parts={parts}
@@ -1575,35 +1640,40 @@ export default function ServiceVisits() {
                   deleteServiceMutation.isPending
                 }
               />
+              )}
 
-              {canSeeMoney && (
-                <div className="space-y-2">
-                  <Label htmlFor="edit-fitting-charge">
-                    Custom Fitting / Labour Charge
-                  </Label>
-                  <Input
-                    id="edit-fitting-charge"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={fittingCharge}
-                    onChange={(e) =>
-                      setFittingCharge(Math.max(0, Number(e.target.value) || 0))
-                    }
-                    disabled={
-                      updateServiceMutation.isPending ||
-                      deleteServiceMutation.isPending
-                    }
-                    data-testid="input-edit-fitting-charge"
-                  />
+              {isLabour ? (
+                <div className="space-y-1" data-testid="worker-services">
+                  <Label>Work to do</Label>
+                  {(selectedService.services || []).length ? (
+                    <ul className="list-disc pl-5 text-sm">
+                      {selectedService.services.map((x: any, k: number) => (
+                        <li key={k}>{x.name}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground italic">
+                      No service listed. {selectedService.notes || ""}
+                    </p>
+                  )}
                 </div>
+              ) : (
+                <ServiceLinesEditor
+                  lines={serviceLines}
+                  onChange={setServiceLines}
+                  showCharge={canSeeMoney}
+                  disabled={
+                    updateServiceMutation.isPending ||
+                    deleteServiceMutation.isPending
+                  }
+                />
               )}
 
               <div
                 className={`grid ${selectedStatus === "completed" ? "grid-cols-2" : "grid-cols-1"} gap-6`}
               >
                 <div className="space-y-2">
-                  <Label>Before Service Images</Label>
+                  <Label>Before Service Images (before starting the work)</Label>
                   <Input
                     type="file"
                     accept="image/*"
@@ -1644,7 +1714,7 @@ export default function ServiceVisits() {
 
                 {selectedStatus === "completed" && (
                   <div className="space-y-2">
-                    <Label>After Service Images</Label>
+                    <Label>After Service Images (after finishing the work)</Label>
                     <Input
                       type="file"
                       accept="image/*"

@@ -51,6 +51,7 @@ import {
   insertCustomerSchema,
   insertVehicleSchema,
   updateServiceVisitPartsSchema,
+  serviceLineSchema,
 } from "./schemas";
 import {
   LIVE_INVOICE_STATUSES,
@@ -129,7 +130,7 @@ function normalizeRequiredText(value: any): string {
 }
 
 function canSeeMoney(req: any): boolean {
-  return ["Admin", "Sales Executive"].includes(
+  return ["Admin", "Sales Executive", "Cashier"].includes(
     req?.session?.userRole || req?.user?.role || "",
   );
 }
@@ -139,6 +140,7 @@ function sanitizeWorkerServiceVisit(value: any): any {
     typeof value?.toObject === "function" ? value.toObject() : { ...value };
   delete visit.totalAmount;
   delete visit.fittingCharge;
+  visit.services = (visit.services || []).map((s: any) => ({ name: s.name }));
   delete visit.invoiceId;
   delete visit.invoiceNumber;
   delete visit.invoiceDate;
@@ -3095,6 +3097,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         // Store previous status for loyalty and notification logic
         const previousStatus = visit.status;
+        const handlerKey = (v: any) => (v.handlerIds || []).map(String).sort().join();
+        const previousHandlers = handlerKey(visit);
         const previousCustomerId = visit.customerId;
         const previousTotalAmount = Number(visit.totalAmount) || 0;
         // Catalogue parts are keyed by product, others by name.
@@ -3103,6 +3107,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
             ? `id:${p.productId}`
             : `name:${String(p.name || "").toLowerCase()}`;
         const previousPartKeys = (visit.partsUsed || []).map(partKey);
+        const isLabour = (req as any).session.userRole === "Service Staff";
+        // Labour only moves their own job forward and adds photos; they never
+        // change the parts, services, charges or who the job is assigned to.
+        if (isLabour) {
+          if (["inquired", "charges", "ready"].includes(req.body.status)) {
+            return res.status(403).json({ error: "Labour can only start, pause or complete a job" });
+          }
+          for (const k of ["partsUsed", "services", "handlerIds", "fittingCharge", "totalAmount"]) delete req.body[k];
+        }
         const partsUpdate = updateServiceVisitPartsSchema.parse(req.body);
 
         // Update fields explicitly to ensure Mongoose tracks changes properly
@@ -3113,6 +3126,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
             0,
             Number(req.body.fittingCharge) || 0,
           );
+        }
+        // Services (what labour must do + its charge) are set at the counter; the
+        // labour total follows the list.
+        if (Array.isArray(req.body.services)) {
+          const services = serviceLineSchema.array().safeParse(req.body.services);
+          if (!services.success) {
+            return res.status(400).json({ error: services.error.errors[0].message });
+          }
+          const existing = new Map(
+            (visit.services || []).map((x: any) => [x.name, Number(x.charge) || 0]),
+          );
+          visit.services = services.data.map((x) => ({
+            name: x.name,
+            charge: canSeeMoney(req) ? x.charge : existing.get(x.name) || 0,
+          }));
+          if (canSeeMoney(req)) {
+            visit.fittingCharge = visit.services.reduce(
+              (sum: number, x: any) => sum + x.charge,
+              0,
+            );
+          }
         }
         if (req.body.beforeImages !== undefined)
           visit.beforeImages = req.body.beforeImages;
@@ -3152,6 +3186,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         } else if (canSeeMoney(req) && req.body.totalAmount !== undefined) {
           visit.totalAmount = req.body.totalAmount;
         }
+        // A job is sent to labour with a worker assigned; labour adds the photos.
+        const statusChanged = visit.status !== previousStatus;
+        if (statusChanged && visit.status === "working" && !visit.handlerIds?.length) {
+          return res.status(400).json({ error: "Assign a worker before sending the job to labour" });
+        }
+        // Photo rules: a 'Before' photo before the job can pause or finish, an 'After' photo to finish.
+        if (statusChanged && ["waiting", "completed"].includes(visit.status) && !visit.beforeImages?.length) {
+          return res.status(400).json({ error: "Add a 'Before' photo first" });
+        }
+        if (statusChanged && visit.status === "completed" && !visit.afterImages?.length) {
+          return res.status(400).json({ error: "Add an 'After' photo before completing the job" });
+        }
         // Cashier check: catalogue parts must be barcode-scanned before work starts.
         // Admin and Manager can override (e.g. scanner broken).
         if (
@@ -3182,6 +3228,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           statusChanged: previousStatus !== visit.status,
         });
 
+        const handlersChanged = handlerKey(visit) !== previousHandlers;
         // Save the document - this triggers the pre('save') hook which updates stageTimestamps
         await visit.save();
 
@@ -3242,6 +3289,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (visit.status && previousStatus !== visit.status) {
           console.log("🔔 [SERVICE UPDATE] Sending status change notification");
           await notifyServiceVisitStatus(visit, customerName, visit.status);
+        } else if (handlersChanged && visit.status === "working") {
+          // A worker was added or changed on a job already with labour.
+          await notifyServiceVisitStatus(visit, customerName, "working");
         }
 
         // Requirement 6: automatic WhatsApp updates at important work stages.
@@ -4045,7 +4095,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           { $group: { _id: null, totalPending: { $sum: "$dueAmount" } } },
         ]).then((rows) => rows[0]?.totalPending || 0);
         stats.activeServices = await ServiceVisit.countDocuments({
-          status: { $in: ["inquired", "working", "waiting"] },
+          status: { $in: ["inquired", "charges", "ready", "working", "waiting"] },
         });
         stats.totalCustomers = await RegistrationCustomer.countDocuments();
         stats.lowStockProducts = await Product.find({
@@ -4079,7 +4129,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           { $group: { _id: null, totalPending: { $sum: "$dueAmount" } } },
         ]).then((rows) => rows[0]?.totalPending || 0);
         stats.activeServices = await ServiceVisit.countDocuments({
-          status: { $in: ["inquired", "working", "waiting"] },
+          status: { $in: ["inquired", "charges", "ready", "working", "waiting"] },
         });
         stats.totalCustomers = await RegistrationCustomer.countDocuments();
         stats.lowStockProducts = await Product.find({
@@ -4122,7 +4172,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Sales Executive: service-related metrics (per ROLE_PERMISSIONS for orders)
       else if (userRole === "Sales Executive") {
         stats.activeServices = await ServiceVisit.countDocuments({
-          status: { $in: ["inquired", "working", "waiting"] },
+          status: { $in: ["inquired", "charges", "ready", "working", "waiting"] },
         });
         stats.completedToday = await ServiceVisit.countDocuments({
           status: "completed",
@@ -4134,6 +4184,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         stats.totalServiceVisits = await ServiceVisit.countDocuments();
         stats.inquiredServices = await ServiceVisit.countDocuments({
           status: "inquired",
+        });
+        stats.chargesServices = await ServiceVisit.countDocuments({
+          status: "charges",
         });
         stats.workingServices = await ServiceVisit.countDocuments({
           status: "working",
@@ -4231,8 +4284,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Dashboard Analytics - Service Status Distribution
   app.get("/api/dashboard/service-status", requireAuth, async (req, res) => {
     try {
-      const [inquired, working, waiting, completed] = await Promise.all([
+      const [inquired, charges, ready, working, waiting, completed] = await Promise.all([
         ServiceVisit.countDocuments({ status: "inquired" }),
+        ServiceVisit.countDocuments({ status: "charges" }),
+        ServiceVisit.countDocuments({ status: "ready" }),
         ServiceVisit.countDocuments({ status: "working" }),
         ServiceVisit.countDocuments({ status: "waiting" }),
         ServiceVisit.countDocuments({ status: "completed" }),
@@ -4240,6 +4295,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json([
         { name: "Inquired", value: inquired, color: "#3b82f6" },
+        { name: "Scan & Charges", value: charges, color: "#06b6d4" },
+        { name: "Ready for labour", value: ready, color: "#84cc16" },
         { name: "Working", value: working, color: "#f59e0b" },
         { name: "Waiting", value: waiting, color: "#a855f7" },
         { name: "Completed", value: completed, color: "#10b981" },
