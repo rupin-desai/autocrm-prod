@@ -56,6 +56,14 @@ export const ledgerCreateSchema = z.object({
   customerId: objectId.optional().nullable(),
   supplierId: objectId.optional().nullable(),
   bankName: z.string().trim().max(120).optional().default(""),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^$|^[0-9A-Z]{15}$/, "GSTIN must be 15 characters")
+    .optional()
+    .default(""),
+  address: z.string().trim().max(300).optional().default(""),
   accountNumberLast4: z
     .string()
     .trim()

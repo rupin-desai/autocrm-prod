@@ -48,7 +48,7 @@ import {
   type PeriodValue,
 } from "@/components/PeriodFilter";
 import { useAuth } from "@/lib/auth";
-import { ArrowRightLeft, FileText, Plus, Search, Send, X } from "lucide-react";
+import { ArrowRightLeft, FileText, Plus, Search, Send, Wrench, X } from "lucide-react";
 import {
   EmptyState,
   PageHeader,
@@ -104,6 +104,7 @@ export default function Quotations() {
   const { toast } = useToast();
   const { user } = useAuth();
   const canConvert = user?.permissions?.quotations?.includes("convert");
+  const canStartJob = user?.permissions?.orders?.includes("create");
 
   const [period, setPeriod] = useState<PeriodValue>({ period: "month" });
   const [search, setSearch] = useState("");
@@ -300,6 +301,26 @@ export default function Quotations() {
       toast({
         title: "Error",
         description: error.message || "Failed to send",
+        variant: "destructive",
+      }),
+  });
+
+  // Customer accepted: open the job straight in Phase II (cashier scan + charges).
+  const startJobMutation = useMutation({
+    mutationFn: async (id: string) =>
+      (await apiRequest("POST", `/api/quotations/${id}/start-job`)).json(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotations"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/service-visits"] });
+      toast({
+        title: "Job started",
+        description: "Sent to Phase II. The cashier can now scan the items and add labour charges.",
+      });
+    },
+    onError: (error: any) =>
+      toast({
+        title: "Could not start job",
+        description: error.message,
         variant: "destructive",
       }),
   });
@@ -524,6 +545,21 @@ export default function Quotations() {
                               <Send className="h-3.5 w-3.5 mr-1" /> Send
                             </Button>
                           )}
+                          {canStartJob &&
+                            !q.serviceVisitId &&
+                            !["converted", "expired", "rejected"].includes(
+                              q.status,
+                            ) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => startJobMutation.mutate(q._id)}
+                                disabled={startJobMutation.isPending}
+                                data-testid={`button-start-job-${q._id}`}
+                              >
+                                <Wrench className="h-3.5 w-3.5 mr-1" /> Start job
+                              </Button>
+                            )}
                           {canConvert &&
                             !["converted", "expired", "rejected"].includes(
                               q.status,

@@ -24,6 +24,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { STOCK_UNITS } from "@shared/stockUnits";
 import {
   Select,
   SelectContent,
@@ -103,6 +104,7 @@ export default function Products() {
     sellingPrice: "",
     discount: "",
     stockQty: "",
+    unit: "Nos",
     minStockLevel: "0",
     warranty: "",
     warrantyCustom: "",
@@ -319,6 +321,7 @@ export default function Products() {
       sellingPrice: "",
       discount: "",
       stockQty: "",
+      unit: "Nos",
       minStockLevel: "0",
       warranty: "",
       warrantyCustom: "",
@@ -605,6 +608,7 @@ export default function Products() {
       sellingPrice,
       discount,
       stockQty,
+      unit: formData.unit,
       minStockLevel,
       warranty: finalWarranty,
       images: formData.images.filter((img) => img.trim() !== ""),
@@ -640,6 +644,7 @@ export default function Products() {
       sellingPrice: product.sellingPrice?.toString() || "",
       discount: product.discount?.toString() || "0",
       stockQty: product.stockQty?.toString() || "",
+      unit: product.unit || "Nos",
       minStockLevel: normalizeMinStockLevel(product.minStockLevel).toString(),
       warranty: isStandardWarranty ? product.warranty : "Other",
       warrantyCustom: isStandardWarranty ? "" : product.warranty || "",
@@ -744,6 +749,7 @@ export default function Products() {
         sellingPrice,
         discount,
         stockQty,
+        unit: formData.unit,
         minStockLevel,
         warranty: finalWarranty,
         images: formData.images.filter((img) => img.trim() !== ""),
@@ -853,6 +859,7 @@ export default function Products() {
     status: string,
     stock: number,
     minStockLevel: number = 0,
+    unit: string = "Nos",
   ) => {
     const numericStock = Number(stock) || 0;
     const numericMinStock = Number(minStockLevel) || 0;
@@ -867,13 +874,13 @@ export default function Products() {
       case "in_stock":
         return (
           <Badge variant="default" data-testid={`status-in-stock`}>
-            In Stock ({numericStock})
+            In Stock ({numericStock} {unit})
           </Badge>
         );
       case "low_stock":
         return (
           <Badge variant="secondary" data-testid={`status-low-stock`}>
-            Low Stock ({numericStock})
+            Low Stock ({numericStock} {unit})
           </Badge>
         );
       case "out_of_stock":
@@ -1101,6 +1108,25 @@ export default function Products() {
             data-testid="input-product-discount"
           />
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="unit">Stock Unit</Label>
+        <Select
+          value={formData.unit}
+          onValueChange={(v) => setFormData({ ...formData, unit: v })}
+        >
+          <SelectTrigger id="unit" data-testid="select-product-unit">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {STOCK_UNITS.map((u) => (
+              <SelectItem key={u} value={u}>
+                {u}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
@@ -1640,6 +1666,7 @@ export default function Products() {
                       product.status,
                       product.stockQty,
                       product.minStockLevel,
+                      product.unit || "Nos",
                     )}
                     {discountPercent > 0 && (
                       <Badge variant="default" className="bg-green-600">

@@ -8,7 +8,7 @@ import { RegistrationCustomer } from "../models/RegistrationCustomer";
 import { RegistrationVehicle } from "../models/RegistrationVehicle";
 import { ServiceVisit } from "../models/ServiceVisit";
 import { roundInvoiceTotal } from "../salesIntegrationLogic";
-import { findLiveVisitInvoice } from "../services/serviceVisitParts";
+import { findLiveVisitInvoice, partsTotal } from "../services/serviceVisitParts";
 import { requireAuth, requirePermission } from "../middleware";
 import { insertQuotationSchema, updateQuotationSchema } from "../schemas";
 import { logActivity } from "../utils/activityLogger";
@@ -16,6 +16,7 @@ import { resolveDateRange } from "../utils/dateRange";
 import { generateInvoicePDF } from "../utils/generateInvoicePDF";
 import { nextFyNumber } from "../utils/documentNumber";
 import { sendCustomerUpdate } from "../services/customerUpdates";
+import { notifyServiceVisitStatus } from "../utils/notifications";
 import {
   resolveTrustedOwnership,
   ownershipFields,
@@ -390,6 +391,92 @@ export function registerQuotationRoutes(app: Express) {
   );
 
   /**
+   * Quotation accepted: send the customer straight to Phase II (cashier scan and
+   * labour charges). Catalogue lines become parts, other lines become services.
+   * No invoice is made here; billing happens at the end of the job as usual.
+   */
+  app.post(
+    "/api/quotations/:id/start-job",
+    requireAuth,
+    requirePermission("orders", "create"),
+    async (req, res) => {
+      try {
+        const quotation = await Quotation.findById(req.params.id);
+        if (!quotation)
+          return res.status(404).json({ error: "Quotation not found" });
+        if (quotation.serviceVisitId)
+          return res.status(400).json({
+            error: "A job was already started from this quotation",
+            serviceVisitId: quotation.serviceVisitId,
+          });
+        if (["converted", "rejected", "expired"].includes(quotation.status))
+          return res
+            .status(400)
+            .json({ error: `Cannot start a job from a ${quotation.status} quotation` });
+        if (!quotation.customerId)
+          return res.status(400).json({
+            error:
+              "This quotation is not linked to a registered customer. Register the customer first.",
+            code: "CUSTOMER_NOT_REGISTERED",
+          });
+        if (!quotation.vehicleNumber)
+          return res
+            .status(400)
+            .json({ error: "Add the vehicle number to the quotation first" });
+        const customer: any = await RegistrationCustomer.findById(
+          quotation.customerId,
+        )
+          .select("companyId")
+          .lean();
+        if (!customer)
+          return res
+            .status(404)
+            .json({ error: "Linked customer no longer exists" });
+
+        // Rates are GST-inclusive. Bill each line at its net payable amount (after
+        // the line discount), same as /convert, so the job never exceeds the quote.
+        const net = (l: any) =>
+          round2(l.rate * l.quantity * (1 - (l.discountPercent || 0) / 100));
+        const lines = quotation.items as any[];
+        const partsUsed = lines
+          .filter((l) => l.productId)
+          .map((l) => ({
+            productId: l.productId,
+            name: l.name,
+            quantity: l.quantity,
+            price: round2(net(l) / l.quantity),
+          }));
+        const services = lines
+          .filter((l) => !l.productId)
+          .map((l) => ({ name: l.name, charge: net(l) }));
+        const visit = await ServiceVisit.create({
+          customerId: quotation.customerId,
+          vehicleReg: quotation.vehicleNumber,
+          status: "charges",
+          partsUsed,
+          partsSource: "quotation",
+          quotationId: quotation._id,
+          services,
+          totalAmount: partsTotal(partsUsed),
+          fittingCharge: round2(services.reduce((sum, s) => sum + s.charge, 0)),
+          notes: `From quotation ${quotation.quotationNumber}`,
+          ...ownershipFields(
+            await resolveTrustedOwnership(req as any, [customer.companyId]),
+          ),
+        });
+        quotation.serviceVisitId = visit._id;
+        if (["draft", "sent"].includes(quotation.status))
+          quotation.status = "accepted";
+        await quotation.save();
+        await notifyServiceVisitStatus(visit, quotation.customerName, "charges");
+        res.json({ serviceVisitId: visit._id });
+      } catch (error) {
+        handleRouteError(res, error, "Failed to start job from quotation");
+      }
+    },
+  );
+
+  /**
    * The one place a quotation becomes a real transaction. Creates a
    * pending_approval invoice and moves stock through the same path the rest of
    * the app uses, then locks the quotation.
@@ -444,6 +531,13 @@ export function registerQuotationRoutes(app: Express) {
         const serviceVisit = quotation.serviceVisitId
           ? await ServiceVisit.findById(quotation.serviceVisitId)
           : null;
+        if (serviceVisit?.partsSource === "quotation") {
+          return res.status(409).json({
+            error:
+              "This quotation's work is on a service job. Generate the invoice from the service visit.",
+            serviceVisitId: serviceVisit._id,
+          });
+        }
         const visitInvoice = await findLiveVisitInvoice(serviceVisit);
         if (visitInvoice) {
           return res.status(409).json({

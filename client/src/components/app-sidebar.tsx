@@ -59,7 +59,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { financeSections } from "@/components/FinanceModuleLayout";
+import { financeSections, isFinanceItemActive } from "@/components/FinanceModuleLayout";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -593,10 +593,12 @@ export function AppSidebar() {
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => {
+        // Menu links may carry ?type=; permissions are per page. No entry means hidden.
+        const path = item.url.split("?")[0];
         const configuredItem = financeItems.find(
-          (candidate) => candidate.url === item.url,
+          (candidate) => candidate.url === path,
         );
-        return configuredItem ? hasPermission(configuredItem) : true;
+        return configuredItem ? hasPermission(configuredItem) : false;
       }),
     }))
     .filter((section) => section.items.length > 0);
@@ -698,7 +700,9 @@ export function AppSidebar() {
                           const sectionIsActive =
                             (location === "/accounting" &&
               new URLSearchParams(search).get("section") === section.slug) ||
-                            section.items.some((item) => location === item.url);
+                            section.items.some((item) =>
+                              isFinanceItemActive(item.url, location, search),
+                            );
                           return (
                             <SidebarMenuItem key={section.slug}>
                               <SidebarMenuButton

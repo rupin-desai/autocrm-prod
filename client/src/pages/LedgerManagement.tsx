@@ -34,6 +34,8 @@ const blank = {
   customerId: "",
   supplierId: "",
   bankName: "",
+  gstin: "",
+  address: "",
   accountNumberLast4: "",
   status: "active",
 };
@@ -357,6 +359,29 @@ export default function LedgerManagement() {
                       value={form.accountNumberLast4}
                       onChange={(e) =>
                         setForm({ ...form, accountNumberLast4: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+              {["customer", "supplier"].includes(form.ledgerType) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label>Party GST number</Label>
+                    <Input
+                      maxLength={15}
+                      value={form.gstin}
+                      onChange={(e) =>
+                        setForm({ ...form, gstin: e.target.value.toUpperCase() })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label>Party address</Label>
+                    <Input
+                      value={form.address}
+                      onChange={(e) =>
+                        setForm({ ...form, address: e.target.value })
                       }
                     />
                   </div>

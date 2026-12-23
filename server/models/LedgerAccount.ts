@@ -34,6 +34,8 @@ const ledgerAccountSchema = new mongoose.Schema(
     },
     supplierId: { type: mongoose.Schema.Types.ObjectId, ref: "Supplier" },
     bankName: { type: String, default: "" },
+    gstin: { type: String, default: "" },
+    address: { type: String, default: "" },
     accountNumberLast4: { type: String, default: "" },
     status: { type: String, enum: ["active", "inactive"], default: "active" },
     createdBy: {

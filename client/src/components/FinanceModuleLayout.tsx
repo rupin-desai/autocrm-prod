@@ -4,16 +4,14 @@ import {
   BookOpen,
   Building2,
   Calendar,
+  Link2,
   ChartNoAxesCombined,
   ClipboardList,
-  FileSpreadsheet,
   FileText,
-  Link2,
   Package,
   Receipt,
   Settings,
   Wallet,
-  Warehouse,
 } from "lucide-react";
 import { Link, useLocation, useSearch } from "wouter";
 import {
@@ -38,10 +36,94 @@ export interface FinanceNavSection {
   items: FinanceNavItem[];
 }
 
+// Client-approved finance menu. Other accounting pages still exist and open by direct link.
 export const financeSections: FinanceNavSection[] = [
   {
-    slug: "core-finance",
-    title: "Core Finance",
+    slug: "vouchers",
+    title: "Vouchers",
+    items: [
+      { title: "Sales Voucher", url: "/accounting/sales", icon: Receipt },
+      {
+        title: "Purchase Voucher",
+        url: "/accounting/purchase/bills",
+        icon: FileText,
+      },
+      {
+        title: "Debit Note Voucher",
+        url: "/accounting/inventory/purchase-returns",
+        icon: Receipt,
+      },
+      {
+        title: "Credit Note Voucher",
+        url: "/accounting/inventory/sales-returns",
+        icon: Receipt,
+      },
+      {
+        title: "Contra Voucher",
+        url: "/accounting/vouchers?type=contra",
+        icon: ArrowLeftRight,
+      },
+      {
+        title: "Journal Voucher",
+        url: "/accounting/vouchers?type=journal",
+        icon: BookOpen,
+      },
+      {
+        title: "Payment Voucher",
+        url: "/accounting/vouchers?type=payment",
+        icon: Wallet,
+      },
+      {
+        title: "Supplier Payments",
+        url: "/accounting/purchase/payments",
+        icon: Wallet,
+      },
+    ],
+  },
+  {
+    slug: "reports",
+    title: "Books & Reports",
+    items: [
+      {
+        title: "Balance Sheet",
+        url: "/accounting/reports?type=balance-sheet",
+        icon: BarChart3,
+      },
+      {
+        title: "Profit & Loss Account",
+        url: "/accounting/reports?type=profit-loss",
+        icon: ChartNoAxesCombined,
+      },
+      {
+        title: "Ledger Book",
+        url: "/accounting/reports?type=general-ledger",
+        icon: BookOpen,
+      },
+      {
+        title: "Cash Book",
+        url: "/accounting/reports?type=cash-book",
+        icon: Wallet,
+      },
+      {
+        title: "Bank Book",
+        url: "/accounting/reports?type=bank-book",
+        icon: Building2,
+      },
+      {
+        title: "Day Book",
+        url: "/accounting/reports?type=day-book",
+        icon: Calendar,
+      },
+      {
+        title: "Stock Query",
+        url: "/accounting/inventory/stock-summary",
+        icon: Package,
+      },
+    ],
+  },
+  {
+    slug: "setup",
+    title: "Setup",
     items: [
       { title: "Companies", url: "/accounting/companies", icon: Building2 },
       {
@@ -54,7 +136,27 @@ export const financeSections: FinanceNavSection[] = [
         url: "/accounting/account-groups",
         icon: FileText,
       },
+      {
+        title: "Suppliers",
+        url: "/accounting/purchase/suppliers",
+        icon: Building2,
+      },
       { title: "Ledgers", url: "/accounting/ledgers", icon: BookOpen },
+      {
+        title: "Sales Mappings",
+        url: "/accounting/sales-mappings",
+        icon: Link2,
+      },
+      {
+        title: "Purchase Mappings",
+        url: "/accounting/purchase/mappings",
+        icon: Link2,
+      },
+      {
+        title: "Reconciliation",
+        url: "/accounting/reconciliation",
+        icon: ClipboardList,
+      },
       {
         title: "Opening Balances",
         url: "/accounting/opening-balances",
@@ -65,202 +167,30 @@ export const financeSections: FinanceNavSection[] = [
         url: "/accounting/settings",
         icon: Settings,
       },
-      { title: "Vouchers", url: "/accounting/vouchers", icon: Receipt },
-      {
-        title: "Sales Mappings",
-        url: "/accounting/sales-mappings",
-        icon: Link2,
-      },
-      {
-        title: "Sales Accounting",
-        url: "/accounting/sales",
-        icon: FileText,
-      },
-      {
-        title: "Customer Ledger",
-        url: "/accounting/customer-ledger",
-        icon: BookOpen,
-      },
-      {
-        title: "Reconciliation",
-        url: "/accounting/reconciliation",
-        icon: ClipboardList,
-      },
-    ],
-  },
-  {
-    slug: "purchasing",
-    title: "Purchasing",
-    items: [
-      {
-        title: "Suppliers",
-        url: "/accounting/purchase/suppliers",
-        icon: Building2,
-      },
-      {
-        title: "Purchase Bills",
-        url: "/accounting/purchase/bills",
-        icon: FileText,
-      },
-      {
-        title: "Purchase Mappings",
-        url: "/accounting/purchase/mappings",
-        icon: Link2,
-      },
-      {
-        title: "Supplier Payments",
-        url: "/accounting/purchase/payments",
-        icon: Wallet,
-      },
-      {
-        title: "Supplier Advances",
-        url: "/accounting/purchase/advances",
-        icon: Wallet,
-      },
-      {
-        title: "Purchase Returns",
-        url: "/accounting/purchase/returns",
-        icon: ClipboardList,
-      },
-      {
-        title: "Supplier Ledger",
-        url: "/accounting/purchase/supplier-ledger",
-        icon: BookOpen,
-      },
-      {
-        title: "Purchase Reconciliation",
-        url: "/accounting/purchase/reconciliation",
-        icon: ClipboardList,
-      },
-    ],
-  },
-  {
-    slug: "inventory-accounting",
-    title: "Inventory Accounting",
-    items: [
-      {
-        title: "Warehouses",
-        url: "/accounting/inventory/warehouses",
-        icon: Warehouse,
-      },
-      {
-        title: "Stock Summary",
-        url: "/accounting/inventory/stock-summary",
-        icon: Package,
-      },
-      {
-        title: "Stock Ledger",
-        url: "/accounting/inventory/stock-ledger",
-        icon: BookOpen,
-      },
-      {
-        title: "Inventory Valuation",
-        url: "/accounting/inventory/valuation",
-        icon: BarChart3,
-      },
-      {
-        title: "Inventory Mappings",
-        url: "/accounting/inventory/mappings",
-        icon: Link2,
-      },
-      {
-        title: "Purchase Receipts",
-        url: "/accounting/inventory/receipts",
-        icon: ClipboardList,
-      },
-      {
-        title: "Sales Issues",
-        url: "/accounting/inventory/issues",
-        icon: Package,
-      },
-      {
-        title: "Stock Adjustments",
-        url: "/accounting/inventory/adjustments",
-        icon: ClipboardList,
-      },
-      {
-        title: "Opening Stock",
-        url: "/accounting/inventory/opening-stock",
-        icon: FileText,
-      },
-      {
-        title: "Stock Transfers",
-        url: "/accounting/inventory/transfers",
-        icon: ArrowLeftRight,
-      },
-      {
-        title: "Inventory Reconciliation",
-        url: "/accounting/inventory/reconciliation",
-        icon: ClipboardList,
-      },
-      {
-        title: "Purchase Returns",
-        url: "/accounting/inventory/purchase-returns",
-        icon: Receipt,
-      },
-      {
-        title: "Sales Returns",
-        url: "/accounting/inventory/sales-returns",
-        icon: Receipt,
-      },
-    ],
-  },
-  {
-    slug: "reports",
-    title: "Reports",
-    items: [
-      {
-        title: "Financial Reports",
-        url: "/accounting/reports",
-        icon: ChartNoAxesCombined,
-      },
-      {
-        title: "Purchase Receipt Report",
-        url: "/accounting/inventory/reports/purchase-receipts",
-        icon: FileSpreadsheet,
-      },
-      {
-        title: "Sales Issue Report",
-        url: "/accounting/inventory/reports/sales-issues",
-        icon: FileSpreadsheet,
-      },
-      {
-        title: "Purchase Return Report",
-        url: "/accounting/inventory/reports/purchase-returns",
-        icon: FileSpreadsheet,
-      },
-      {
-        title: "Sales Return Report",
-        url: "/accounting/inventory/reports/sales-returns",
-        icon: FileSpreadsheet,
-      },
-      {
-        title: "Stock Adjustment Report",
-        url: "/accounting/inventory/reports/adjustments",
-        icon: FileSpreadsheet,
-      },
-      {
-        title: "Stock Transfer Report",
-        url: "/accounting/inventory/reports/transfers",
-        icon: FileSpreadsheet,
-      },
     ],
   },
 ];
+
+// Menu links may carry ?type=...; match path always, and the query when the link has one.
+export function isFinanceItemActive(itemUrl: string, location: string, search: string) {
+  const [path, query] = itemUrl.split("?");
+  return path === location && (!query || search.replace(/^\?/, "") === query);
+}
 
 export function FinanceModuleLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const search = useSearch();
   const pathname = location;
+  const isActive = (url: string) => isFinanceItemActive(url, pathname, search);
   const selectedSectionSlug =
     new URLSearchParams(search).get("section") || financeSections[0].slug;
   const activeItem = financeSections
     .flatMap((section) => section.items)
-    .find((item) => item.url === pathname);
+    .find((item) => isActive(item.url));
   const activeSection = financeSections.find(
     (section) =>
       section.slug === selectedSectionSlug ||
-      section.items.some((item) => item.url === pathname),
+      section.items.some((item) => isActive(item.url)),
   );
   const section = activeSection || financeSections[0];
   const sectionHref = `/accounting?section=${section.slug}`;
@@ -271,7 +201,7 @@ export function FinanceModuleLayout({ children }: { children: ReactNode }) {
         <BreadcrumbList>
           <BreadcrumbItem>
             <BreadcrumbLink asChild>
-              <Link href="/accounting?section=core-finance">Finance</Link>
+              <Link href="/accounting?section=vouchers">Finance</Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />

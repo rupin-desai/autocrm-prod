@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { getNextSequence } from "./Counter";
+import { STOCK_UNITS } from "../../shared/stockUnits";
 
 const variantSchema = new mongoose.Schema(
   {
@@ -40,6 +41,7 @@ const productSchema = new mongoose.Schema(
     sellingPrice: { type: Number, required: true },
     discount: { type: Number, default: 0 },
     stockQty: { type: Number, default: 0 },
+    unit: { type: String, enum: STOCK_UNITS, default: "Nos" },
     minStockLevel: { type: Number, default: 0 },
     status: {
       type: String,

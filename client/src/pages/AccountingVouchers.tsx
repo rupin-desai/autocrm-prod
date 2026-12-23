@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FilePlus2, RefreshCw } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -20,6 +21,14 @@ export default function AccountingVouchers() {
   const { user } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [type, setType] = useState("journal");
+  // Menu links open a voucher type via ?type=; follow the link when it changes.
+  const urlType = new URLSearchParams(useSearch()).get("type");
+  useEffect(() => {
+    if (urlType && ["journal", "payment", "receipt", "contra"].includes(urlType)) {
+      setType(urlType);
+      setShowForm(true);
+    }
+  }, [urlType]);
   const [narration, setNarration] = useState("");
   const [rows, setRows] = useState([
     { ledgerAccountId: "", debitPaise: 0, creditPaise: 0 },

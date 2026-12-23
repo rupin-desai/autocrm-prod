@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,11 @@ const reports: Record<string, string> = {
 };
 export default function FinancialReports() {
   const [type, setType] = useState("trial-balance");
+  // Menu links open a specific report via ?type=; follow the link when it changes.
+  const urlType = new URLSearchParams(useSearch()).get("type");
+  useEffect(() => {
+    if (urlType && urlType in reports) setType(urlType);
+  }, [urlType]);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const context = useQuery<any>({

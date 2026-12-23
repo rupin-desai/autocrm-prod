@@ -56,7 +56,7 @@ export default function InventoryReturns({
     <div className="space-y-6 p-4 md:p-6">
       <div>
         <h1 className="text-2xl font-semibold">
-          {kind === "purchase" ? "Purchase Returns" : "Sales Returns"}
+          {kind === "purchase" ? "Debit Note (Purchase Return)" : "Credit Note (Sales Return)"}
         </h1>
         <p className="text-muted-foreground">
           Select a posted source and inspect verified eligible movements before
