@@ -115,9 +115,16 @@ const mainMenuItems: MenuItem[] = [
     group: "support",
   },
   {
-    title: "Customer Inquiries",
+    title: "Customer Enquiries",
     url: "/inquiries",
     icon: ClipboardList,
+    permission: { resource: "inquiries", action: "read" },
+    group: "customer",
+  },
+  {
+    title: "Online Enquiries",
+    url: "/online-enquiries",
+    icon: Globe,
     permission: { resource: "inquiries", action: "read" },
     group: "customer",
   },

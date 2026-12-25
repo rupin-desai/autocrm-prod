@@ -22,6 +22,7 @@ import {
   type PeriodValue,
 } from "@/components/PeriodFilter";
 import { EmptyState } from "@/components/PageShell";
+import { MoneyBook } from "@/components/MoneyBook";
 import { cn } from "@/lib/utils";
 import {
   ArrowDownRight,
@@ -81,6 +82,8 @@ export function PeriodOverview() {
       if (!res.ok) throw new Error("Failed to load dashboard data");
       return res.json();
     },
+    staleTime: 0,
+    refetchInterval: 30_000,
   });
 
   const { data: analytics } = useQuery<any>({
@@ -92,6 +95,8 @@ export function PeriodOverview() {
       if (!res.ok) throw new Error("Failed to load customer analytics");
       return res.json();
     },
+    staleTime: 0,
+    refetchInterval: 30_000,
   });
 
   const change = data?.comparison?.change;
@@ -137,14 +142,14 @@ export function PeriodOverview() {
     {
       title: "Expenses",
       value: money(data?.expenses?.amount || 0),
-      sub: `${data?.expenses?.count || 0} purchase bill(s)`,
+      sub: `${data?.expenses?.count || 0} bill(s) + running costs`,
       icon: ShoppingCart,
       chip: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
     },
     {
       title: "Net (collected - expenses)",
       value: money((data?.collection?.total || 0) - (data?.expenses?.amount || 0)),
-      sub: "cash + UPI + card",
+      sub: "all payment modes",
       icon: Scale,
       chip: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
     },
@@ -245,6 +250,8 @@ export function PeriodOverview() {
             ))}
           </div>
         )}
+
+        <MoneyBook qs={qs} />
 
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="lg:col-span-2 rounded-lg border p-4">

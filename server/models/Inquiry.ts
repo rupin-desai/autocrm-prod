@@ -40,6 +40,9 @@ const inquirySchema = new mongoose.Schema(
     salesmanId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     salesmanName: { type: String },
 
+    // "online" = sent from the public website form; "walk_in" = recorded by staff.
+    source: { type: String, enum: ["walk_in", "online"], default: "walk_in", index: true },
+
     status: {
       type: String,
       enum: ["open", "quoted", "converted", "lost", "closed"],
@@ -59,10 +62,13 @@ const inquirySchema = new mongoose.Schema(
       ref: "ServiceVisit",
     },
 
+    // Website enquiries have no staff author.
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      required: function (this: any) {
+        return this.source !== "online";
+      },
     },
   },
   { timestamps: true },

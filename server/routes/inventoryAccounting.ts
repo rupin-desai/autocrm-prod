@@ -475,7 +475,7 @@ export function registerInventoryAccountingRoutes(app: Express) {
         if (req.query.warehouseId) query.warehouseId = req.query.warehouseId;
         if (req.query.productId) query.productId = req.query.productId;
         const items = await WarehouseStock.find(query)
-          .populate("productId", "productName productId barcode")
+          .populate("productId", "productName productId barcode hsnNumber gstRate unit")
           .populate("warehouseId", "warehouseName warehouseCode")
           .sort({ updatedAt: -1 })
           .limit(500)

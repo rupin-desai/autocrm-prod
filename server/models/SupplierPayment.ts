@@ -39,6 +39,7 @@ const schema = new mongoose.Schema(
     },
     paymentDate: { type: Date, required: true },
     transactionReference: { type: String, default: "" },
+    account: { type: String, trim: true }, // which payment account it was paid from
     idempotencyKey: { type: String },
     allocations: { type: [allocationSchema], default: [] },
     status: {

@@ -12,6 +12,7 @@ import { registerInvoiceSettingsRoutes } from "./invoiceSettings";
 import { registerServiceExtrasRoutes } from "./serviceExtras";
 import { registerExpenseRoutes } from "./expenses";
 import { registerDashboardPeriodRoutes } from "./dashboardPeriod";
+import { registerMoneyBookRoutes } from "./moneyBook";
 import { registerBarcodeInventoryRoutes } from "./barcodeInventory";
 import { registerAccountingFoundationRoutes } from "./accountingFoundation";
 import { registerAccountingLedgerRoutes } from "./accountingLedger";
@@ -38,6 +39,7 @@ export function registerV2Routes(app: Express) {
   registerServiceExtrasRoutes(app);
   registerExpenseRoutes(app);
   registerDashboardPeriodRoutes(app);
+  registerMoneyBookRoutes(app);
   registerBarcodeInventoryRoutes(app);
   registerAccountingFoundationRoutes(app);
   registerAccountingLedgerRoutes(app);

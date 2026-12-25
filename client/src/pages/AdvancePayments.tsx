@@ -83,6 +83,7 @@ const emptyForm = {
   relatedWork: "",
   amount: "",
   paymentMode: "Cash",
+  account: "",
   transactionId: "",
   receivedDate: new Date().toISOString().slice(0, 10),
   reminderDays: "15",
@@ -125,6 +126,9 @@ export default function AdvancePayments() {
     },
   });
 
+  const { data: paymentAccounts = [] } = useQuery<{ _id: string; name: string }[]>({
+    queryKey: ["/api/payment-accounts"],
+  });
   const { data: customerData } = useQuery<any>({
     queryKey: ["/api/dashboard/customer-search", customerSearch],
     enabled: dialogOpen,
@@ -592,6 +596,20 @@ export default function AdvancePayments() {
                     )}
                   </SelectContent>
                 </Select>
+              </div>
+              <div>
+                <Label>Account (optional)</Label>
+                <Input
+                  list="advance-accounts"
+                  value={form.account}
+                  onChange={(e) => setForm({ ...form, account: e.target.value })}
+                  placeholder="Which account it landed in"
+                />
+                <datalist id="advance-accounts">
+                  {paymentAccounts.map((a) => (
+                    <option key={a._id} value={a.name} />
+                  ))}
+                </datalist>
               </div>
               <div>
                 <Label>Date received</Label>

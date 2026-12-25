@@ -23,7 +23,12 @@ export const Expense = mongoose.models.Expense || mongoose.model("Expense", expe
 // Where money is received or paid from (Google Pay, a bank account, Paytm...).
 // Use short labels like "Google Pay ••1493": never full account numbers.
 const paymentAccountSchema = new mongoose.Schema(
-  { name: { type: String, required: true, trim: true, unique: true } },
+  {
+    name: { type: String, required: true, trim: true, unique: true },
+    // cash = the drawer, bank = bank/UPI/wallet, loan = money we owe (opening = amount owed).
+    type: { type: String, enum: ["cash", "bank", "loan"], default: "bank" },
+    openingBalance: { type: Number, default: 0 },
+  },
   { timestamps: true },
 );
 

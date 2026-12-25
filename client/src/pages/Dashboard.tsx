@@ -104,6 +104,8 @@ export default function Dashboard() {
     refetch: refetchStats,
   } = useQuery<DashboardStats>({
     queryKey: ["/api/dashboard-stats"],
+    staleTime: 0,
+    refetchInterval: 30_000,
   });
 
   const {
@@ -113,6 +115,8 @@ export default function Dashboard() {
     refetch: refetchVisits,
   } = useQuery<any[]>({
     queryKey: ["/api/service-visits"],
+    staleTime: 0,
+    refetchInterval: 30_000,
     enabled:
       user?.role === "Admin" ||
       user?.role === "Manager" ||
@@ -126,26 +130,36 @@ export default function Dashboard() {
     refetch: refetchTickets,
   } = useQuery<any[]>({
     queryKey: ["/api/support-tickets"],
+    staleTime: 0,
+    refetchInterval: 30_000,
     enabled: user?.role === "Service Staff",
   });
 
   const { data: salesTrends = [] } = useQuery<any[]>({
     queryKey: ["/api/dashboard/sales-trends"],
+    staleTime: 0,
+    refetchInterval: 30_000,
     enabled: user?.role === "Admin" || user?.role === "Manager",
   });
 
   const { data: serviceStatus = [] } = useQuery<any[]>({
     queryKey: ["/api/dashboard/service-status"],
+    staleTime: 0,
+    refetchInterval: 30_000,
     enabled: user?.role === "Admin" || user?.role === "Manager",
   });
 
   const { data: customerGrowth = [] } = useQuery<any[]>({
     queryKey: ["/api/dashboard/customer-growth"],
+    staleTime: 0,
+    refetchInterval: 30_000,
     enabled: user?.role === "Admin" || user?.role === "Manager",
   });
 
   const { data: productCategories = [] } = useQuery<any[]>({
     queryKey: ["/api/dashboard/product-categories"],
+    staleTime: 0,
+    refetchInterval: 30_000,
     enabled: user?.role === "Admin" || user?.role === "Manager",
   });
 

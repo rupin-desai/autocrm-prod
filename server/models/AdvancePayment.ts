@@ -44,6 +44,7 @@ const advancePaymentSchema = new mongoose.Schema(
       default: "Cash",
     },
     transactionId: { type: String },
+    account: { type: String, trim: true }, // which payment account it landed in
     receivedDate: { type: Date, required: true, default: Date.now },
 
     // Reminder: default 15 days, editable per record

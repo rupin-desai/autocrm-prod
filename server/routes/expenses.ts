@@ -12,7 +12,11 @@ const expenseSchema = z.object({
   account: z.string().trim().max(60).optional(),
   note: z.string().trim().max(300).optional(),
 });
-const accountSchema = z.object({ name: z.string().trim().min(1, "Name is required").max(60) });
+const accountSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(60),
+  type: z.enum(["cash", "bank", "loan"]).default("bank"),
+  openingBalance: z.coerce.number().min(0).default(0),
+});
 
 export function registerExpenseRoutes(app: Express) {
   app.get("/api/expenses", requireAuth, requirePermission("expenses", "read"), async (req, res) => {

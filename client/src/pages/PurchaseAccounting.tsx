@@ -1,3 +1,4 @@
+import { STOCK_UNITS } from "@shared/stockUnits";
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -214,6 +215,7 @@ export default function PurchaseAccounting() {
   const [internalBillNumber, setInternalBillNumber] = useState("");
   const [description, setDescription] = useState("");
   const [quantity, setQuantity] = useState("1");
+  const [unit, setUnit] = useState<string>("Nos");
   const [rate, setRate] = useState("0");
   const [discount, setDiscount] = useState("0");
   const [taxAmount, setTaxAmount] = useState("0");
@@ -239,7 +241,7 @@ export default function PurchaseAccounting() {
         description,
         type: "product",
         quantity: Number(quantity),
-        unit: "Nos",
+        unit,
         ratePaise: rupees(rate),
         discountPaise: rupees(discount),
         taxablePaise,
@@ -318,6 +320,10 @@ export default function PurchaseAccounting() {
     new Date().toISOString().slice(0, 10),
   );
   const [paymentReference, setPaymentReference] = useState("");
+  const [paymentAccount, setPaymentAccount] = useState("");
+  const paymentAccounts = useQuery<{ _id: string; name: string }[]>({
+    queryKey: ["/api/payment-accounts"],
+  });
   const [paymentKey] = useState(
     () => `payment-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
@@ -334,6 +340,7 @@ export default function PurchaseAccounting() {
           paymentMode,
           paymentDate,
           transactionReference: paymentReference,
+          account: paymentAccount || undefined,
           idempotencyKey: paymentKey,
           allocations: [
             { purchaseBillId: paymentBill, amountPaise: rupees(paymentAmount) },
@@ -609,6 +616,14 @@ export default function PurchaseAccounting() {
                   />
                 </div>
                 <div>
+                  <Label>Unit</Label>
+                  <Select value={unit} onChange={setUnit}>
+                    {STOCK_UNITS.map((u) => (
+                      <option key={u}>{u}</option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
                   <Label>Rate ₹</Label>
                   <Input
                     type="number"
@@ -854,6 +869,19 @@ export default function PurchaseAccounting() {
                     ),
                   )}
                 </Select>
+              </div>
+              <div>
+                <Label>Paid from account (optional)</Label>
+                <Input
+                  list="supplier-pay-accounts"
+                  value={paymentAccount}
+                  onChange={(e) => setPaymentAccount(e.target.value)}
+                />
+                <datalist id="supplier-pay-accounts">
+                  {(paymentAccounts.data || []).map((a) => (
+                    <option key={a._id} value={a.name} />
+                  ))}
+                </datalist>
               </div>
               <div>
                 <Label>Transaction reference</Label>

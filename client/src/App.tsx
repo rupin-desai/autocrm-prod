@@ -66,6 +66,8 @@ import { User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 // Route to resource permission mapping
+const OnlineEnquiries = () => <Inquiries online />;
+
 const ROUTE_PERMISSIONS: Record<
   string,
   { resource: string; action: string } | null
@@ -94,6 +96,7 @@ const ROUTE_PERMISSIONS: Record<
   "/support": { resource: "supportTickets", action: "read" },
   "/advance-payments": { resource: "advancePayments", action: "read" },
   "/inquiries": { resource: "inquiries", action: "read" },
+  "/online-enquiries": { resource: "inquiries", action: "read" },
   "/warranty-claims": { resource: "warrantyClaims", action: "read" },
   "/quotations": { resource: "quotations", action: "read" },
   "/website-products": { resource: "website", action: "read" },
@@ -272,6 +275,9 @@ function Router() {
       </Route>
       <Route path="/inquiries">
         {() => <ProtectedRoute component={Inquiries} />}
+      </Route>
+      <Route path="/online-enquiries">
+        {() => <ProtectedRoute component={OnlineEnquiries} />}
       </Route>
       <Route path="/warranty-claims">
         {() => <ProtectedRoute component={WarrantyClaims} />}

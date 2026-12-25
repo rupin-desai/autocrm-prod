@@ -21,6 +21,16 @@ import { getAllUniqueParts } from "@shared/vehicleData";
 // Records what a customer asked about, with search across customer, vehicle,
 // inquiry item, date, salesman and status.
 
+// Workers see what was asked about, never the prices.
+const hideMoneyFromLabour = (role: string | undefined, row: any) =>
+  role === "Service Staff"
+    ? {
+        ...row,
+        labourCharge: undefined,
+        items: (row.items || []).map((i: any) => ({ ...i, expectedPrice: undefined })),
+      }
+    : row;
+
 export function registerInquiryRoutes(app: Express) {
   app.get(
     "/api/inquiries/product-options",
@@ -71,6 +81,7 @@ export function registerInquiryRoutes(app: Express) {
       try {
         const {
           status,
+          source,
           customerId,
           salesmanId,
           vehicleNumber,
@@ -87,6 +98,9 @@ export function registerInquiryRoutes(app: Express) {
 
         const query: any = {};
         if (status) query.status = status;
+        // Older records have no source: they are walk-in.
+        if (source === "online") query.source = "online";
+        else if (source === "walk_in") query.source = { $ne: "online" };
         if (customerId) query.customerId = customerId;
         if (salesmanId) query.salesmanId = salesmanId;
         if (vehicleNumber)
@@ -142,7 +156,16 @@ export function registerInquiryRoutes(app: Express) {
           {},
         );
 
-        res.json({ ...pagedResponse(items, total, page, limit), summary });
+        const role = sessionUser(req).userRole;
+        res.json({
+          ...pagedResponse(
+            items.map((row: any) => hideMoneyFromLabour(role, row)),
+            total,
+            page,
+            limit,
+          ),
+          summary,
+        });
       } catch (error) {
         handleRouteError(res, error, "Failed to fetch inquiries");
       }
@@ -158,7 +181,7 @@ export function registerInquiryRoutes(app: Express) {
         const inquiry = await Inquiry.findById(req.params.id).lean();
         if (!inquiry)
           return res.status(404).json({ error: "Inquiry not found" });
-        res.json(inquiry);
+        res.json(hideMoneyFromLabour(sessionUser(req).userRole, inquiry));
       } catch (error) {
         handleRouteError(res, error, "Failed to fetch inquiry");
       }

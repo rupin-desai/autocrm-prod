@@ -1,3 +1,4 @@
+import { STOCK_UNITS } from "../shared/stockUnits";
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import fs from "fs";
@@ -1720,6 +1721,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           updatePayload.minStockLevel,
         );
 
+        // findByIdAndUpdate skips schema validation, so check the unit here.
+        if (
+          updatePayload.unit !== undefined &&
+          !(STOCK_UNITS as readonly string[]).includes(updatePayload.unit)
+        )
+          return res.status(400).json({ error: "Invalid stock unit" });
         const product = await Product.findByIdAndUpdate(
           req.params.id,
           updatePayload,
@@ -8531,7 +8538,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post(
     "/api/invoices/:id/payments",
     requireAuth,
-    requirePermission("invoices", "update"),
+    // The Cashier and Manager take payments (mark_paid) but cannot edit invoices.
+    requireAnyPermission(["invoices", "update"], ["invoices", "mark_paid"]),
     async (req, res) => {
       try {
         const userId = (req as any).session.userId;

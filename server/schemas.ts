@@ -87,6 +87,7 @@ export const insertAdvancePaymentSchema = z.object({
   amount: z.coerce.number().positive("Advance amount must be greater than 0"),
   paymentMode: paymentModeEnum.default("Cash"),
   transactionId: z.string().optional(),
+  account: z.string().trim().max(60).optional(),
   receivedDate: z.coerce.date().optional(),
   reminderDays: z.coerce.number().int().min(0).max(365).default(15),
   reminderEnabled: z.boolean().optional().default(true),

@@ -80,6 +80,7 @@ export const supplierPaymentSchema = z.object({
   paymentMode: z.enum(["Cash", "Bank Transfer", "UPI", "Card", "Cheque"]),
   paymentDate: date,
   transactionReference: z.string().max(120).optional().default(""),
+  account: z.string().trim().max(60).optional(),
   idempotencyKey: z.string().trim().min(8).max(160),
   allocations: z
     .array(

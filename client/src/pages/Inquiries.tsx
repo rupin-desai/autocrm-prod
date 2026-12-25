@@ -82,7 +82,7 @@ const blankItem: ItemRow = {
   notes: "",
 };
 
-export default function Inquiries() {
+export default function Inquiries({ online = false }: { online?: boolean }) {
   const { toast } = useToast();
   const [period, setPeriod] = useState<PeriodValue>({ period: "month" });
   const [search, setSearch] = useState("");
@@ -108,9 +108,10 @@ export default function Inquiries() {
     const params = new URLSearchParams(periodToQuery(period));
     if (search.trim()) params.set("search", search.trim());
     if (statusFilter !== "all") params.set("status", statusFilter);
+    params.set("source", online ? "online" : "walk_in");
     params.set("limit", "100");
     return params.toString();
-  }, [period, search, statusFilter]);
+  }, [period, search, statusFilter, online]);
 
   const { data, isLoading } = useQuery<any>({
     queryKey: ["/api/inquiries", queryString],
@@ -334,16 +335,22 @@ export default function Inquiries() {
     <div className="space-y-6">
       <PageHeader
         icon={ClipboardList}
-        title="Customer Inquiries"
-        description="What customers asked about, who handled it, and what came of it."
+        title={online ? "Online Enquiries" : "Customer Enquiries"}
+        description={
+          online
+            ? "Enquiries sent from the website. Call the customer back and follow up."
+            : "What customers asked about, who handled it, and what came of it."
+        }
         actions={
-          <Button
-            onClick={() => setDialogOpen(true)}
-            data-testid="button-new-inquiry"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            New Inquiry
-          </Button>
+          online ? undefined : (
+            <Button
+              onClick={() => setDialogOpen(true)}
+              data-testid="button-new-inquiry"
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              New Inquiry
+            </Button>
+          )
         }
       />
 
@@ -418,13 +425,15 @@ export default function Inquiries() {
               title="No inquiries found"
               description="Nothing matches this period and filter. Record an inquiry to start tracking what customers ask for."
               action={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setDialogOpen(true)}
-                >
-                  <Plus className="h-4 w-4 mr-2" /> New Inquiry
-                </Button>
+                online ? undefined : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDialogOpen(true)}
+                  >
+                    <Plus className="h-4 w-4 mr-2" /> New Inquiry
+                  </Button>
+                )
               }
             />
           ) : (

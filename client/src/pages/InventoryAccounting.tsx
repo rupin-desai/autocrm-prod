@@ -480,6 +480,8 @@ export default function InventoryAccounting() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Product</TableHead>
+                    <TableHead>HSN</TableHead>
+                    <TableHead>GST %</TableHead>
                     <TableHead>Warehouse</TableHead>
                     <TableHead>On hand</TableHead>
                     <TableHead>Available</TableHead>
@@ -495,11 +497,17 @@ export default function InventoryAccounting() {
                           item.productId?.productId ||
                           "—"}
                       </TableCell>
+                      <TableCell>{item.productId?.hsnNumber || "—"}</TableCell>
+                      <TableCell>{item.productId?.gstRate ?? "—"}</TableCell>
                       <TableCell>
                         {item.warehouseId?.warehouseName || "—"}
                       </TableCell>
-                      <TableCell>{item.quantityOnHand}</TableCell>
-                      <TableCell>{item.availableQuantity}</TableCell>
+                      <TableCell>
+                        {item.quantityOnHand} {item.productId?.unit || ""}
+                      </TableCell>
+                      <TableCell>
+                        {item.availableQuantity} {item.productId?.unit || ""}
+                      </TableCell>
                       <TableCell>{money(item.averageCostPaise)}</TableCell>
                       <TableCell>{money(item.inventoryValuePaise)}</TableCell>
                     </TableRow>
