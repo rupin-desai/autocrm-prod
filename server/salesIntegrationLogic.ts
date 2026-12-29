@@ -69,3 +69,18 @@ export function invoiceStoredAmounts(invoice: any) {
     roundOffPaise,
   } as const;
 }
+
+// Splits an invoice's GST into ledger legs. Same state (or customer state not
+// recorded): half CGST, half SGST, with any odd paisa on CGST. Different state: IGST.
+export function gstLegs(gstPaise: number, companyState?: string, customerState?: string | null) {
+  if (gstPaise <= 0) return [];
+  const norm = (v?: string | null) => (v || "").trim().toLowerCase();
+  const interState = norm(companyState) && norm(customerState) && norm(companyState) !== norm(customerState);
+  if (interState)
+    return [{ ledgerField: "outputIgstLedgerId", label: "Output IGST", paise: gstPaise }];
+  const sgst = Math.floor(gstPaise / 2);
+  return [
+    { ledgerField: "outputCgstLedgerId", label: "Output CGST", paise: gstPaise - sgst },
+    { ledgerField: "outputSgstLedgerId", label: "Output SGST", paise: sgst },
+  ];
+}

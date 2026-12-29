@@ -17,7 +17,11 @@ export function validatePurchaseBillTotals(input: any) {
     (sum: number, line: any) => sum + Number(line.taxAmountPaise || 0),
     0,
   );
-  const total = subtotal + Number(input.additionalExpensesPaise || 0) + tax;
+  const total =
+    subtotal +
+    Number(input.additionalExpensesPaise || 0) +
+    tax +
+    Number(input.roundOffPaise || 0);
   if (
     ![
       subtotal,

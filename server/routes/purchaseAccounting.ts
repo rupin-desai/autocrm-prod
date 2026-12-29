@@ -254,7 +254,9 @@ async function purchaseLines(companyId: string, bill: any, map: any) {
     bill.lines
       .filter((l: any) => l.type === "product")
       .reduce((s: number, l: any) => s + l.taxablePaise, 0) +
-    bill.additionalExpensesPaise;
+    bill.additionalExpensesPaise +
+    // shortcut: round-off is posted inside Purchase Goods, no separate ledger; add a mapping if the client wants it shown apart
+    (bill.roundOffPaise || 0);
   const expenseAmount = bill.lines
     .filter((l: any) => l.type === "service")
     .reduce((s: number, l: any) => s + l.taxablePaise, 0);

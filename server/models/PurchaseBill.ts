@@ -9,6 +9,9 @@ const purchaseBillLineSchema = new mongoose.Schema(
     unit: { type: String, default: "Nos" },
     ratePaise: { type: Number, required: true, min: 0 },
     discountPaise: { type: Number, default: 0, min: 0 },
+    hsn: { type: String, default: "" },
+    discountPercent: { type: Number, min: 0, max: 100 },
+    gstRate: { type: Number, min: 0, max: 100 },
     taxablePaise: { type: Number, required: true, min: 0 },
     taxAmountPaise: { type: Number, default: 0, min: 0 },
     taxType: {
@@ -54,6 +57,7 @@ const purchaseBillSchema = new mongoose.Schema(
     internalBillNumber: { type: String, required: true, trim: true },
     lines: { type: [purchaseBillLineSchema], default: [] },
     additionalExpensesPaise: { type: Number, default: 0, min: 0 },
+    roundOffPaise: { type: Number, default: 0, min: -99, max: 99 },
     subtotalPaise: { type: Number, required: true, min: 0 },
     taxAmountPaise: { type: Number, default: 0, min: 0 },
     grandTotalPaise: { type: Number, required: true, min: 0 },

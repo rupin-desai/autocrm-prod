@@ -11,6 +11,8 @@ import { SalesAccountingMapping } from "../models/SalesAccountingMapping";
 import { SalesAccountingSource } from "../models/SalesAccountingSource";
 import { AdvanceAllocation } from "../models/AdvanceAllocation";
 import { RegistrationCustomer } from "../models/RegistrationCustomer";
+import { Company } from "../models/Company";
+import { gstLegs } from "../salesIntegrationLogic";
 import { getCompanyForUser, ensureFinancialYear } from "./accountingFoundation";
 import { postVoucher } from "../services/accountingVouchers";
 import { AccountingVoucher } from "../models/AccountingVoucher";
@@ -109,14 +111,11 @@ async function invoicePreview(req: AuthRequest, id: string) {
     fail("Customer ownership is missing or inconsistent");
   const amounts: any = invoiceStoredAmounts(invoice);
   if (!amounts.valid) fail(amounts.reason);
-  if (amounts.gstPaise > 0)
-    fail(
-      "GST-inclusive invoice cannot be posted until stored CGST/SGST/IGST split is explicitly available",
-    );
-  const [ctx, map, receivable] = await Promise.all([
+  const [ctx, map, receivable, company] = await Promise.all([
     context(req, invoice.companyId, new Date(invoice.createdAt)),
     mapping(invoice.companyId),
     customerLedger(invoice.companyId, invoice.customerId),
+    Company.findById(invoice.companyId).select("state").lean() as Promise<any>,
   ]);
   const lines = [];
   if (amounts.productPaise) {
@@ -136,6 +135,13 @@ async function invoicePreview(req: AuthRequest, id: string) {
         "Service income",
       ),
     );
+  }
+  // GST is stored inside each line, so it is split here: CGST+SGST for a sale in
+  // the company's state, IGST for another state.
+  for (const leg of gstLegs(amounts.gstPaise, company?.state, customer.state)) {
+    const ledgerId = map[leg.ledgerField];
+    if (!ledgerId) fail(`${leg.label} mapping is missing`);
+    lines.push(line(ledgerId, 0, leg.paise, leg.label));
   }
   const roundOff = amounts.roundOffPaise;
   if (roundOff) {
@@ -161,7 +167,10 @@ async function invoicePreview(req: AuthRequest, id: string) {
     lines,
     totalDebitPaise: amounts.totalPaise + Math.max(-roundOff, 0),
     totalCreditPaise:
-      amounts.productPaise + amounts.servicePaise + Math.max(roundOff, 0),
+      amounts.productPaise +
+      amounts.servicePaise +
+      amounts.gstPaise +
+      Math.max(roundOff, 0),
     sourceValues: amounts,
     blocked: false,
   };

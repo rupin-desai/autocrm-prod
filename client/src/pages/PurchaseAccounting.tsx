@@ -1,4 +1,5 @@
 import { STOCK_UNITS } from "@shared/stockUnits";
+import { billTotals, calcLine, type TaxType } from "@shared/purchaseBillMath";
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -213,22 +214,112 @@ export default function PurchaseAccounting() {
     new Date().toISOString().slice(0, 10),
   );
   const [internalBillNumber, setInternalBillNumber] = useState("");
-  const [description, setDescription] = useState("");
-  const [quantity, setQuantity] = useState("1");
-  const [unit, setUnit] = useState<string>("Nos");
-  const [rate, setRate] = useState("0");
-  const [discount, setDiscount] = useState("0");
-  const [taxAmount, setTaxAmount] = useState("0");
-  const [taxType, setTaxType] = useState("none");
-  const taxablePaise = Math.max(
-    0,
-    rupees(rate) * Number(quantity || 0) - rupees(discount),
-  );
-  const taxPaise = rupees(taxAmount);
-  const totalPaise = taxablePaise + taxPaise;
+  const blankRow = () => ({
+    description: "",
+    hsn: "",
+    quantity: "1",
+    unit: "Nos",
+    rate: "0",
+    discountPercent: "0",
+    gstRate: "18",
+  });
+  const blankFreight = { amount: "0", hsn: "996511", gstRate: "18" };
+  const [rows, setRows] = useState([blankRow()]);
+  const [freight, setFreight] = useState(blankFreight);
+  const [taxType, setTaxType] = useState<TaxType>("none");
+  const [editingId, setEditingId] = useState("");
   const [billStatus, setBillStatus] = useState<"draft" | "pending_approval">(
     "draft",
   );
+  const setRow = (i: number, k: string, v: string) =>
+    setRows(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
+  const billLines = useMemo(() => {
+    const make = (
+      d: any,
+      hsn: string,
+      type: string,
+      qty: number,
+      ratePaise: number,
+      pct: number,
+      gst: number,
+    ) => {
+      const rate = taxType === "none" ? 0 : gst;
+      return {
+        description: d,
+        hsn,
+        type,
+        quantity: qty,
+        unit: "Nos",
+        ratePaise,
+        discountPercent: pct,
+        gstRate: rate,
+        taxType,
+        ...calcLine({
+          quantity: qty,
+          ratePaise,
+          discountPercent: pct,
+          gstRate: rate,
+          taxType,
+        }),
+      };
+    };
+    const items: any[] = rows
+      .filter((r) => r.description.trim())
+      .map((r) => ({
+        ...make(
+          r.description.trim(),
+          r.hsn.trim(),
+          "product",
+          Number(r.quantity) || 0,
+          rupees(r.rate),
+          Number(r.discountPercent) || 0,
+          Number(r.gstRate) || 0,
+        ),
+        unit: r.unit,
+      }));
+    if (rupees(freight.amount) > 0)
+      items.push(
+        make(
+          "Freight charges",
+          freight.hsn.trim(),
+          "service",
+          1,
+          rupees(freight.amount),
+          0,
+          Number(freight.gstRate) || 0,
+        ),
+      );
+    return items;
+  }, [rows, freight, taxType]);
+  const totals = billTotals(billLines);
+  const hsnSummary = Array.from(
+    billLines
+      .reduce((m, l) => {
+        const k = `${l.hsn || "—"}|${l.gstRate}`;
+        const cur = m.get(k) || {
+          hsn: l.hsn || "—",
+          rate: l.gstRate,
+          taxable: 0,
+          tax: 0,
+        };
+        cur.taxable += l.taxablePaise;
+        cur.tax += l.taxAmountPaise;
+        return m.set(k, cur);
+      }, new Map<string, any>())
+      .values(),
+  );
+  // shortcut: counts only the bills loaded for this financial year (latest 200); move to a server total if a supplier has more
+  const supplierDue = (id: string) =>
+    billItems
+      .filter(
+        (b: any) =>
+          String(b.supplierId?._id || b.supplierId) === id &&
+          ["approved", "posted"].includes(b.status),
+      )
+      .reduce(
+        (n: number, b: any) => n + b.grandTotalPaise - (b.settledPaise || 0),
+        0,
+      );
   const billPayload = () => ({
     companyId,
     financialYearId,
@@ -236,43 +327,89 @@ export default function PurchaseAccounting() {
     supplierInvoiceNumber,
     supplierInvoiceDate,
     internalBillNumber,
-    lines: [
-      {
-        description,
-        type: "product",
-        quantity: Number(quantity),
-        unit,
-        ratePaise: rupees(rate),
-        discountPaise: rupees(discount),
-        taxablePaise,
-        taxAmountPaise: taxPaise,
-        taxType,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        igstPaise: 0,
-        totalPaise,
-      },
-    ],
-    subtotalPaise: taxablePaise,
-    taxAmountPaise: taxPaise,
-    grandTotalPaise: totalPaise,
+    lines: billLines,
+    subtotalPaise: totals.subtotalPaise,
+    taxAmountPaise: totals.taxAmountPaise,
+    roundOffPaise: totals.roundOffPaise,
+    grandTotalPaise: totals.grandTotalPaise,
     status: billStatus,
   });
+  const resetBill = () => {
+    setRows([blankRow()]);
+    setFreight(blankFreight);
+    setTaxType("none");
+    setEditingId("");
+    setSupplierInvoiceNumber("");
+    setInternalBillNumber("");
+  };
+  const editBill = (b: any) => {
+    const goods = b.lines.filter((l: any) => l.type !== "service");
+    const fr = b.lines.find((l: any) => l.type === "service");
+    const gross = (l: any) => l.ratePaise * l.quantity;
+    setEditingId(b._id);
+    setBillSupplier(String(b.supplierId?._id || b.supplierId));
+    setSupplierInvoiceNumber(b.supplierInvoiceNumber);
+    setSupplierInvoiceDate(String(b.supplierInvoiceDate).slice(0, 10));
+    setInternalBillNumber(b.internalBillNumber);
+    setTaxType(
+      b.lines.find((l: any) => l.taxType !== "none")?.taxType || "none",
+    );
+    const rate = (l: any) =>
+      String(
+        l.gstRate ??
+          (l.taxablePaise
+            ? Math.round((l.taxAmountPaise * 100) / l.taxablePaise)
+            : 0),
+      );
+    setRows(
+      goods.length
+        ? goods.map((l: any) => ({
+            description: l.description,
+            hsn: l.hsn || "",
+            quantity: String(l.quantity),
+            unit: l.unit,
+            rate: String(l.ratePaise / 100),
+            discountPercent: String(
+              l.discountPercent ??
+                (gross(l)
+                  ? Number(((l.discountPaise * 100) / gross(l)).toFixed(4))
+                  : 0),
+            ),
+            gstRate: rate(l),
+          }))
+        : [blankRow()],
+    );
+    setFreight(
+      fr
+        ? {
+            amount: String(fr.ratePaise / 100),
+            hsn: fr.hsn || "996511",
+            gstRate: rate(fr),
+          }
+        : blankFreight,
+    );
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const createBill = useMutation({
     mutationFn: () =>
-      action(
-        "POST",
-        "/api/accounting/purchase/bills",
-        billPayload(),
-        billStatus === "draft"
-          ? "Purchase bill saved as draft"
-          : "Purchase bill submitted",
-      ),
+      editingId
+        ? action(
+            "PATCH",
+            `/api/accounting/purchase/bills/${editingId}`,
+            billPayload(),
+            "Purchase bill updated",
+          )
+        : action(
+            "POST",
+            "/api/accounting/purchase/bills",
+            billPayload(),
+            billStatus === "draft"
+              ? "Purchase bill saved as draft"
+              : "Purchase bill submitted",
+          ),
     onSuccess: () => {
       invalidate();
-      setSupplierInvoiceNumber("");
-      setInternalBillNumber("");
-      setDescription("");
+      resetBill();
     },
     onError: (e: any) =>
       toast({
@@ -566,7 +703,9 @@ export default function PurchaseAccounting() {
         <>
           <Card>
             <CardHeader>
-              <CardTitle>Create purchase bill</CardTitle>
+              <CardTitle>
+                {editingId ? "Edit purchase bill" : "Create purchase bill"}
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-3 md:grid-cols-4">
@@ -599,67 +738,238 @@ export default function PurchaseAccounting() {
                   />
                 </div>
               </div>
-              <div className="grid gap-3 md:grid-cols-4">
-                <div className="md:col-span-2">
-                  <Label>Product/service</Label>
-                  <Input
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label>Quantity</Label>
-                  <Input
-                    type="number"
-                    value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label>Unit</Label>
-                  <Select value={unit} onChange={setUnit}>
-                    {STOCK_UNITS.map((u) => (
-                      <option key={u}>{u}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <Label>Rate ₹</Label>
-                  <Input
-                    type="number"
-                    value={rate}
-                    onChange={(e) => setRate(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label>Discount ₹</Label>
-                  <Input
-                    type="number"
-                    value={discount}
-                    onChange={(e) => setDiscount(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label>Stored tax ₹</Label>
-                  <Input
-                    type="number"
-                    value={taxAmount}
-                    onChange={(e) => setTaxAmount(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label>GST classification</Label>
-                  <Select value={taxType} onChange={setTaxType}>
-                    <option value="none">Non-GST</option>
-                    <option value="cgst_sgst">CGST + SGST</option>
-                    <option value="igst">IGST</option>
-                    <option value="ambiguous">Ambiguous (blocked)</option>
-                  </Select>
-                </div>
+              <div className="max-w-xs">
+                <Label>GST type (applies to every line)</Label>
+                <Select
+                  value={taxType}
+                  onChange={(v: string) => setTaxType(v as TaxType)}
+                >
+                  <option value="none">No GST</option>
+                  <option value="cgst_sgst">CGST + SGST (same state)</option>
+                  <option value="igst">IGST (other state)</option>
+                </Select>
               </div>
-              <div className="rounded border p-3 text-sm">
-                Taxable {money(taxablePaise)} · Tax {money(taxPaise)} · Grand
-                total <strong>{money(totalPaise)}</strong>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Description</TableHead>
+                      <TableHead>HSN</TableHead>
+                      <TableHead>Qty</TableHead>
+                      <TableHead>Unit</TableHead>
+                      <TableHead>Rate ₹</TableHead>
+                      <TableHead>Disc %</TableHead>
+                      {taxType !== "none" && <TableHead>GST %</TableHead>}
+                      <TableHead className="text-right">Taxable</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((r, i) => {
+                      const c = calcLine({
+                        quantity: Number(r.quantity) || 0,
+                        ratePaise: rupees(r.rate),
+                        discountPercent: Number(r.discountPercent) || 0,
+                        gstRate: 0,
+                        taxType: "none",
+                      });
+                      return (
+                        <TableRow key={i}>
+                          <TableCell className="min-w-[200px]">
+                            <Input
+                              value={r.description}
+                              onChange={(e) =>
+                                setRow(i, "description", e.target.value)
+                              }
+                            />
+                          </TableCell>
+                          <TableCell className="w-28">
+                            <Input
+                              value={r.hsn}
+                              onChange={(e) => setRow(i, "hsn", e.target.value)}
+                            />
+                          </TableCell>
+                          <TableCell className="w-20">
+                            <Input
+                              type="number"
+                              value={r.quantity}
+                              onChange={(e) =>
+                                setRow(i, "quantity", e.target.value)
+                              }
+                            />
+                          </TableCell>
+                          <TableCell className="w-24">
+                            <Select
+                              value={r.unit}
+                              onChange={(v: string) => setRow(i, "unit", v)}
+                            >
+                              {STOCK_UNITS.map((u) => (
+                                <option key={u}>{u}</option>
+                              ))}
+                            </Select>
+                          </TableCell>
+                          <TableCell className="w-28">
+                            <Input
+                              type="number"
+                              value={r.rate}
+                              onChange={(e) =>
+                                setRow(i, "rate", e.target.value)
+                              }
+                            />
+                          </TableCell>
+                          <TableCell className="w-20">
+                            <Input
+                              type="number"
+                              value={r.discountPercent}
+                              onChange={(e) =>
+                                setRow(i, "discountPercent", e.target.value)
+                              }
+                            />
+                          </TableCell>
+                          {taxType !== "none" && (
+                            <TableCell className="w-20">
+                              <Input
+                                type="number"
+                                value={r.gstRate}
+                                onChange={(e) =>
+                                  setRow(i, "gstRate", e.target.value)
+                                }
+                              />
+                            </TableCell>
+                          )}
+                          <TableCell className="text-right">
+                            {money(c.taxablePaise)}
+                          </TableCell>
+                          <TableCell>
+                            {rows.length > 1 && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setRows(rows.filter((_, n) => n !== i))
+                                }
+                              >
+                                ✕
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setRows([...rows, blankRow()])}
+              >
+                + Add line
+              </Button>
+              <div className="grid gap-3 md:grid-cols-4">
+                <div>
+                  <Label>Freight charges ₹</Label>
+                  <Input
+                    type="number"
+                    value={freight.amount}
+                    onChange={(e) =>
+                      setFreight({ ...freight, amount: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <Label>Freight HSN/SAC</Label>
+                  <Input
+                    value={freight.hsn}
+                    onChange={(e) =>
+                      setFreight({ ...freight, hsn: e.target.value })
+                    }
+                  />
+                </div>
+                {taxType !== "none" && (
+                  <div>
+                    <Label>Freight GST %</Label>
+                    <Input
+                      type="number"
+                      value={freight.gstRate}
+                      onChange={(e) =>
+                        setFreight({ ...freight, gstRate: e.target.value })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded border p-3 text-sm">
+                  <p className="mb-2 font-medium">Tax by HSN</p>
+                  {hsnSummary.length ? (
+                    hsnSummary.map((h: any) => (
+                      <div
+                        key={`${h.hsn}${h.rate}`}
+                        className="flex justify-between"
+                      >
+                        <span>
+                          {h.hsn} · {h.rate}%
+                        </span>
+                        <span>
+                          Taxable {money(h.taxable)} · Tax {money(h.tax)}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-muted-foreground">
+                      Add a line to see the tax summary.
+                    </span>
+                  )}
+                  {taxType === "cgst_sgst" && (
+                    <p className="mt-2 text-muted-foreground">
+                      Tax is split equally into CGST and SGST.
+                    </p>
+                  )}
+                </div>
+                <div className="rounded border p-3 text-sm space-y-1">
+                  <div className="flex justify-between">
+                    <span>Taxable value</span>
+                    <span>{money(totals.subtotalPaise)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>
+                      {taxType === "igst"
+                        ? "IGST"
+                        : taxType === "cgst_sgst"
+                          ? "CGST + SGST"
+                          : "GST"}
+                    </span>
+                    <span>{money(totals.taxAmountPaise)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Round off</span>
+                    <span>
+                      {totals.roundOffPaise < 0 ? "-" : ""}
+                      {money(Math.abs(totals.roundOffPaise))}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t pt-1 font-semibold">
+                    <span>Bill amount</span>
+                    <span>{money(totals.grandTotalPaise)}</span>
+                  </div>
+                  {billSupplier && (
+                    <>
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Last balance (this supplier)</span>
+                        <span>{money(supplierDue(billSupplier))}</span>
+                      </div>
+                      <div className="flex justify-between font-medium">
+                        <span>Current outstanding</span>
+                        <span>
+                          {money(
+                            supplierDue(billSupplier) + totals.grandTotalPaise,
+                          )}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="flex gap-2">
                 <Button
@@ -667,14 +977,14 @@ export default function PurchaseAccounting() {
                     !billSupplier ||
                     !supplierInvoiceNumber ||
                     !internalBillNumber ||
-                    !description
+                    !billLines.length
                   }
                   onClick={() => {
                     setBillStatus("draft");
                     createBill.mutate();
                   }}
                 >
-                  Save Draft
+                  {editingId ? "Update Draft" : "Save Draft"}
                 </Button>
                 <Button
                   variant="outline"
@@ -682,7 +992,7 @@ export default function PurchaseAccounting() {
                     !billSupplier ||
                     !supplierInvoiceNumber ||
                     !internalBillNumber ||
-                    !description
+                    !billLines.length
                   }
                   onClick={() => {
                     setBillStatus("pending_approval");
@@ -691,6 +1001,11 @@ export default function PurchaseAccounting() {
                 >
                   Submit for Approval
                 </Button>
+                {editingId && (
+                  <Button variant="ghost" onClick={resetBill}>
+                    Cancel edit
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -719,6 +1034,15 @@ export default function PurchaseAccounting() {
                         <Badge>{b.status}</Badge>
                       </TableCell>
                       <TableCell className="flex gap-2">
+                        {["draft", "pending_approval"].includes(b.status) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => editBill(b)}
+                          >
+                            Edit
+                          </Button>
+                        )}
                         {b.status === "draft" && (
                           <Button
                             size="sm"

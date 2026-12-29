@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  gstLegs,
   invoiceStoredAmounts,
   roundInvoiceTotal,
 } from "./salesIntegrationLogic";
@@ -63,4 +64,17 @@ test("rounds bill to whole rupees and accepts the stored round-off", () => {
   });
   assert.equal(result.valid, true);
   assert.equal((result as any).roundOffPaise, -40);
+});
+
+test("splits GST into CGST+SGST in the same state and IGST otherwise", () => {
+  const sum = (legs: { paise: number }[]) => legs.reduce((n, l) => n + l.paise, 0);
+  const same = gstLegs(45763, "Maharashtra", " maharashtra ");
+  assert.deepEqual(same.map((l) => [l.ledgerField, l.paise]), [
+    ["outputCgstLedgerId", 22882],
+    ["outputSgstLedgerId", 22881],
+  ]);
+  assert.equal(sum(same), 45763);
+  assert.equal(gstLegs(1000, "Maharashtra", null).length, 2); // customer state not recorded
+  assert.deepEqual(gstLegs(1000, "Maharashtra", "Gujarat").map((l) => l.ledgerField), ["outputIgstLedgerId"]);
+  assert.deepEqual(gstLegs(0, "Maharashtra", "Gujarat"), []);
 });

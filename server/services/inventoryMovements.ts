@@ -44,12 +44,28 @@ async function reserveSourceQuantity(
   },
 ) {
   const field = data.field;
+  const key = {
+    companyId: data.companyId,
+    sourceType: data.sourceType,
+    sourceId: data.sourceId,
+    productId: data.productId,
+  };
+  // MongoDB 8 rejects $expr inside an upsert, so create the row first, then do
+  // the guarded increment as a plain update. Both run in the caller's transaction.
+  await InventorySourceBalance.updateOne(
+    key,
+    {
+      $setOnInsert: {
+        financialYearId: data.financialYearId,
+        sourceLineId: data.sourceLineId,
+        limitQuantity: data.limitQuantity,
+      },
+    },
+    { upsert: true, session },
+  );
   const updated: any = await InventorySourceBalance.findOneAndUpdate(
     {
-      companyId: data.companyId,
-      sourceType: data.sourceType,
-      sourceId: data.sourceId,
-      productId: data.productId,
+      ...key,
       $expr: {
         $lte: [
           { $add: [{ $ifNull: [`$${field}`, 0] }, data.quantity] },
@@ -57,19 +73,8 @@ async function reserveSourceQuantity(
         ],
       },
     },
-    {
-      $setOnInsert: {
-        companyId: data.companyId,
-        financialYearId: data.financialYearId,
-        sourceType: data.sourceType,
-        sourceId: data.sourceId,
-        productId: data.productId,
-        sourceLineId: data.sourceLineId,
-        limitQuantity: data.limitQuantity,
-      },
-      $inc: { [field]: data.quantity },
-    },
-    { upsert: true, new: true, session },
+    { $inc: { [field]: data.quantity } },
+    { new: true, session },
   );
   if (!updated)
     fail(`Inventory quantity exceeds the eligible ${data.sourceType} quantity`);
