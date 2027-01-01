@@ -53,6 +53,10 @@ export const insertVehicleSchema = z.object({
   isNewVehicle: z.boolean().optional(),
   chassisNumber: z.string().optional(),
   fittingCharge: z.coerce.number().min(0).optional().default(0),
+  services: z
+    .array(z.object({ name: z.string().trim().min(1), charge: z.coerce.number().min(0) }))
+    .optional()
+    .default([]),
   selectedParts: z.array(selectedPartSchema).optional(),
   warrantyCards: z.array(warrantyCardSchema).optional(),
   labourCharges: z.coerce.number().min(0).optional(),
@@ -244,6 +248,7 @@ export const insertQuotationSchema = z.object({
   quotationDate: z.coerce.date().optional(),
   validUntil: z.coerce.date().optional().nullable(),
   expectedVisitDate: z.coerce.date().optional().nullable(),
+  expectedDeliveryDate: z.coerce.date().optional().nullable(),
   reminderDays: z.coerce.number().int().min(0).max(365).default(7),
   reminderEnabled: z.boolean().optional().default(true),
   inquiryId: optionalObjectId,
@@ -253,7 +258,7 @@ export const insertQuotationSchema = z.object({
 
 export const updateQuotationSchema = insertQuotationSchema.partial().extend({
   status: z
-    .enum(["draft", "sent", "accepted", "rejected", "expired"])
+    .enum(["draft", "sent", "accepted", "rejected", "expired", "closed"])
     .optional(),
 });
 

@@ -485,6 +485,7 @@ export default function InventoryAccounting() {
                     <TableHead>Warehouse</TableHead>
                     <TableHead>On hand</TableHead>
                     <TableHead>Available</TableHead>
+                    <TableHead>Rate (excl. GST)</TableHead>
                     <TableHead>Average cost</TableHead>
                     <TableHead>Value</TableHead>
                   </TableRow>
@@ -508,8 +509,19 @@ export default function InventoryAccounting() {
                       <TableCell>
                         {item.availableQuantity} {item.productId?.unit || ""}
                       </TableCell>
+                      <TableCell>
+                        {item.productId?.purchaseRate
+                          ? money(Math.round(item.productId.purchaseRate * 100))
+                          : "—"}
+                      </TableCell>
                       <TableCell>{money(item.averageCostPaise)}</TableCell>
-                      <TableCell>{money(item.inventoryValuePaise)}</TableCell>
+                      <TableCell>
+                        {/* No receipts posted yet: value the stock at the purchase rate. */}
+                        {money(
+                          item.inventoryValuePaise ||
+                            Math.round(item.quantityOnHand * (item.productId?.purchaseRate || 0) * 100),
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

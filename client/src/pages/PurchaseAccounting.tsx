@@ -1,4 +1,5 @@
 import { STOCK_UNITS } from "@shared/stockUnits";
+import { GST_RATES } from "@shared/gstRates";
 import { billTotals, calcLine, type TaxType } from "@shared/purchaseBillMath";
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
@@ -42,6 +43,23 @@ const Select = ({ value, onChange, children }: any) => (
   >
     {children}
   </select>
+);
+
+const GstSelect = ({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) => (
+  <Select value={value} onChange={onChange}>
+    <option value="">GST %</option>
+    {GST_RATES.map((r) => (
+      <option key={r} value={r}>
+        {r}%
+      </option>
+    ))}
+  </Select>
 );
 
 export default function PurchaseAccounting() {
@@ -215,15 +233,16 @@ export default function PurchaseAccounting() {
   );
   const [internalBillNumber, setInternalBillNumber] = useState("");
   const blankRow = () => ({
+    productId: "",
     description: "",
     hsn: "",
     quantity: "1",
     unit: "Nos",
     rate: "0",
     discountPercent: "0",
-    gstRate: "18",
+    gstRate: "",
   });
-  const blankFreight = { amount: "0", hsn: "996511", gstRate: "18" };
+  const blankFreight = { amount: "0", hsn: "996511", gstRate: "" };
   const [rows, setRows] = useState([blankRow()]);
   const [freight, setFreight] = useState(blankFreight);
   const [taxType, setTaxType] = useState<TaxType>("none");
@@ -231,6 +250,27 @@ export default function PurchaseAccounting() {
   const [billStatus, setBillStatus] = useState<"draft" | "pending_approval">(
     "draft",
   );
+  // Typing a product's name links the line to that product (for stock query) and fills HSN, rate and GST.
+  const products = useQuery<any[]>({ queryKey: ["/api/products?limit=500"] });
+  const pickDescription = (i: number, v: string) => {
+    const p = (products.data || []).find((x: any) => (x.productName || x.name || "").toLowerCase() === v.trim().toLowerCase());
+    setRows(
+      rows.map((r, n) =>
+        n !== i
+          ? r
+          : p
+            ? {
+                ...r,
+                description: v,
+                productId: p._id,
+                hsn: r.hsn || p.hsnNumber || "",
+                rate: Number(r.rate) ? r.rate : String(p.purchaseRate || 0),
+                gstRate: r.gstRate === "" && p.gstRate !== undefined ? String(p.gstRate) : r.gstRate,
+              }
+            : { ...r, description: v, productId: "" },
+      ),
+    );
+  };
   const setRow = (i: number, k: string, v: string) =>
     setRows(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
   const billLines = useMemo(() => {
@@ -276,6 +316,7 @@ export default function PurchaseAccounting() {
           Number(r.gstRate) || 0,
         ),
         unit: r.unit,
+        productId: r.productId || undefined,
       }));
     if (rupees(freight.amount) > 0)
       items.push(
@@ -292,6 +333,11 @@ export default function PurchaseAccounting() {
     return items;
   }, [rows, freight, taxType]);
   const totals = billTotals(billLines);
+  // With GST on, every taxed line needs a rate picked (no default).
+  const rateMissing =
+    taxType !== "none" &&
+    (rows.some((r) => r.description.trim() && r.gstRate === "") ||
+      (rupees(freight.amount) > 0 && freight.gstRate === ""));
   const hsnSummary = Array.from(
     billLines
       .reduce((m, l) => {
@@ -364,6 +410,7 @@ export default function PurchaseAccounting() {
     setRows(
       goods.length
         ? goods.map((l: any) => ({
+            productId: l.productId ? String(l.productId) : "",
             description: l.description,
             hsn: l.hsn || "",
             quantity: String(l.quantity),
@@ -778,9 +825,8 @@ export default function PurchaseAccounting() {
                           <TableCell className="min-w-[200px]">
                             <Input
                               value={r.description}
-                              onChange={(e) =>
-                                setRow(i, "description", e.target.value)
-                              }
+                              list="purchase-products"
+                              onChange={(e) => pickDescription(i, e.target.value)}
                             />
                           </TableCell>
                           <TableCell className="w-28">
@@ -828,12 +874,9 @@ export default function PurchaseAccounting() {
                           </TableCell>
                           {taxType !== "none" && (
                             <TableCell className="w-20">
-                              <Input
-                                type="number"
+                              <GstSelect
                                 value={r.gstRate}
-                                onChange={(e) =>
-                                  setRow(i, "gstRate", e.target.value)
-                                }
+                                onChange={(v) => setRow(i, "gstRate", v)}
                               />
                             </TableCell>
                           )}
@@ -858,6 +901,11 @@ export default function PurchaseAccounting() {
                     })}
                   </TableBody>
                 </Table>
+                <datalist id="purchase-products">
+                  {(products.data || []).map((p: any) => (
+                    <option key={p._id} value={p.productName || p.name} />
+                  ))}
+                </datalist>
               </div>
               <Button
                 size="sm"
@@ -889,12 +937,9 @@ export default function PurchaseAccounting() {
                 {taxType !== "none" && (
                   <div>
                     <Label>Freight GST %</Label>
-                    <Input
-                      type="number"
+                    <GstSelect
                       value={freight.gstRate}
-                      onChange={(e) =>
-                        setFreight({ ...freight, gstRate: e.target.value })
-                      }
+                      onChange={(v) => setFreight({ ...freight, gstRate: v })}
                     />
                   </div>
                 )}
@@ -977,7 +1022,8 @@ export default function PurchaseAccounting() {
                     !billSupplier ||
                     !supplierInvoiceNumber ||
                     !internalBillNumber ||
-                    !billLines.length
+                    !billLines.length ||
+                    rateMissing
                   }
                   onClick={() => {
                     setBillStatus("draft");
@@ -992,7 +1038,8 @@ export default function PurchaseAccounting() {
                     !billSupplier ||
                     !supplierInvoiceNumber ||
                     !internalBillNumber ||
-                    !billLines.length
+                    !billLines.length ||
+                    rateMissing
                   }
                   onClick={() => {
                     setBillStatus("pending_approval");
@@ -1139,7 +1186,7 @@ export default function PurchaseAccounting() {
                   <option value="">Not configured</option>
                   {ledgerItems.map((l: any) => (
                     <option key={l._id} value={l._id}>
-                      {l.code} — {l.name}
+                      {l.alias ? `${l.alias} — ` : ""}{l.name}
                     </option>
                   ))}
                 </Select>

@@ -79,7 +79,7 @@ async function mapping(companyId: any) {
   if (!value) fail("Sales accounting mappings are not configured");
   return value;
 }
-function line(
+export function line(
   ledgerAccountId: any,
   debitPaise: number,
   creditPaise: number,
@@ -176,7 +176,7 @@ async function invoicePreview(req: AuthRequest, id: string) {
   };
 }
 
-async function createAndPost(
+export async function createAndPost(
   req: AuthRequest,
   data: any,
   sourceType: string,
@@ -380,10 +380,15 @@ export function registerSalesIntegrationRoutes(app: Express) {
         );
         if (financialYearId)
           await ensureFinancialYear(request, companyId, financialYearId);
-        const ledger: any = await customerLedger(
+        // A customer with no posted transaction has no ledger yet: show an empty one.
+        const ledger: any = await LedgerAccount.findOne({
           companyId,
-          req.params.customerId,
-        );
+          customerId: req.params.customerId,
+          ledgerType: "customer",
+          status: "active",
+        }).lean();
+        if (!ledger)
+          return res.json({ customerId: req.params.customerId, companyId, financialYearId: financialYearId || null, items: [], balancePaise: 0 });
         const query: any = {
           companyId,
           status: { $in: ["posted", "reversed"] },
@@ -411,6 +416,7 @@ export function registerSalesIntegrationRoutes(app: Express) {
             }
         res.json({
           customerId: req.params.customerId,
+          ledgerId: ledger._id,
           companyId,
           financialYearId: financialYearId || null,
           items,

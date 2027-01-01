@@ -1,5 +1,6 @@
 import type { Express, Request } from "express";
 import { requireAuth, requirePermission } from "../middleware";
+import { reportPdf } from "../utils/reportPdf";
 import { getCompanyForUser, ensureFinancialYear } from "./accountingFoundation";
 import {
   reportQuerySchema,
@@ -10,6 +11,7 @@ import {
   generalLedger,
   dayBook,
   gstSummary,
+  voucherRegister,
 } from "../accountingReports";
 import {
   receivablesReport,
@@ -70,6 +72,10 @@ export function registerAccountingReportRoutes(app: Express) {
               error: "Financial year does not belong to this company",
             });
           const result = await fn(parsed);
+          if (parsed.format === "pdf") {
+            reportPdf(res, name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()), `${parsed.fromDate || "Start of year"} to ${parsed.toDate || "today"}`, result);
+            return;
+          }
           if (parsed.format === "csv") {
             res.type("text/csv").send(toCsv(result));
             return;
@@ -90,8 +96,10 @@ export function registerAccountingReportRoutes(app: Express) {
   handler("cash-flow", cashFlow);
   handler("general-ledger", generalLedger);
   handler("day-book", dayBook);
-  handler("cash-book", cashFlow);
-  handler("bank-book", cashFlow);
+  handler("cash-book", (q) => cashFlow({ ...q, ledgerType: "cash" }));
+  handler("bank-book", (q) => cashFlow({ ...q, ledgerType: "bank" }));
+  for (const kind of ["all", "sales", "purchase", "receipts", "payments", "contra", "journal", "debit-note", "credit-note"])
+    handler(`register-${kind}`, (q) => voucherRegister({ ...q, register: kind }));
   handler("inventory-valuation", historicalInventoryValuation);
   handler("gst-summary", gstSummary);
   handler("receivables", receivablesReport);

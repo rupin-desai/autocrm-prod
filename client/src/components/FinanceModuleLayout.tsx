@@ -11,6 +11,7 @@ import {
   Package,
   Receipt,
   Settings,
+  Smartphone,
   Wallet,
 } from "lucide-react";
 import { Link, useLocation, useSearch } from "wouter";
@@ -109,14 +110,21 @@ export const financeSections: FinanceNavSection[] = [
         url: "/accounting/reports?type=bank-book",
         icon: Building2,
       },
+      { title: "Bank Receipts", url: "/accounting/upi", icon: Smartphone },
       {
         title: "Day Book",
         url: "/accounting/reports?type=day-book",
         icon: Calendar,
       },
+      { title: "Trial Balance", url: "/accounting/reports?type=trial-balance", icon: BarChart3 },
+      { title: "Sales Register", url: "/accounting/reports?type=register-sales", icon: Receipt },
+      { title: "Purchase Register", url: "/accounting/reports?type=register-purchase", icon: Receipt },
+      { title: "Receipt Register", url: "/accounting/reports?type=register-receipts", icon: Receipt },
+      { title: "Payment Register", url: "/accounting/reports?type=register-payments", icon: Receipt },
+      { title: "All Vouchers Register", url: "/accounting/reports?type=register-all", icon: Receipt },
       {
         title: "Stock Query",
-        url: "/accounting/inventory/stock-summary",
+        url: "/accounting/stock-query",
         icon: Package,
       },
     ],

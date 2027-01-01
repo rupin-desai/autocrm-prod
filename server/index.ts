@@ -10,6 +10,7 @@ import { setupVite, serveStatic, log } from "./vite";
 import { checkInactivityTimeout } from "./middleware";
 import { isLocalMirrorMode, localMirrorReadOnlyGuard } from "./localMirror";
 import { startReminderScheduler } from "./services/reminders";
+import { startBookSyncTimer, triggerBookSync } from "./services/bookSync";
 
 const app = express();
 app.use(
@@ -61,6 +62,13 @@ app.use((req, res, next) => {
   };
 
   res.on("finish", () => {
+    // New money records reach the finance books a moment after they are saved.
+    if (
+      req.method !== "GET" &&
+      res.statusCode < 400 &&
+      /^\/api\/(invoices|advance-payments|expenses|money-receipts)/.test(path)
+    )
+      triggerBookSync();
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
@@ -116,6 +124,7 @@ app.use((req, res, next) => {
       // Skipped in mirror mode, which is read-only.
       if (!isLocalMirrorMode()) {
         startReminderScheduler();
+        startBookSyncTimer();
       }
     },
   );

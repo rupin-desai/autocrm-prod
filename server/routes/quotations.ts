@@ -68,6 +68,9 @@ export function registerQuotationRoutes(app: Express) {
           query.createdBy = user.userId;
         }
 
+        // A quotation that has become a job lives in the service phases, not here.
+        if (req.query.includeJobs !== "1") query.serviceVisitId = { $exists: false };
+
         if (period || date || month || year || fromDate || toDate) {
           const range = resolveDateRange({
             period,
@@ -409,7 +412,7 @@ export function registerQuotationRoutes(app: Express) {
             error: "A job was already started from this quotation",
             serviceVisitId: quotation.serviceVisitId,
           });
-        if (["converted", "rejected", "expired"].includes(quotation.status))
+        if (["converted", "rejected", "expired", "closed"].includes(quotation.status))
           return res
             .status(400)
             .json({ error: `Cannot start a job from a ${quotation.status} quotation` });
@@ -452,7 +455,7 @@ export function registerQuotationRoutes(app: Express) {
         const visit = await ServiceVisit.create({
           customerId: quotation.customerId,
           vehicleReg: quotation.vehicleNumber,
-          status: "charges",
+          status: "inquired", // Phase I: the cashier scans the items next
           partsUsed,
           partsSource: "quotation",
           quotationId: quotation._id,
@@ -468,7 +471,7 @@ export function registerQuotationRoutes(app: Express) {
         if (["draft", "sent"].includes(quotation.status))
           quotation.status = "accepted";
         await quotation.save();
-        await notifyServiceVisitStatus(visit, quotation.customerName, "charges");
+        await notifyServiceVisitStatus(visit, quotation.customerName, "inquired");
         res.json({ serviceVisitId: visit._id });
       } catch (error) {
         handleRouteError(res, error, "Failed to start job from quotation");

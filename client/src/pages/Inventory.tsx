@@ -825,6 +825,23 @@ export default function Inventory() {
                                     )}
                                   </span>
                                 </div>
+                                {p.godown && (
+                                  <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Godown</span>
+                                    <span>{p.godown}</span>
+                                  </div>
+                                )}
+                                {/* The server sends purchaseRate only to roles allowed to see cost. */}
+                                {p.purchaseRate > 0 && (
+                                  <div className="flex justify-between">
+                                    <span className="text-muted-foreground">
+                                      Rate (excl. GST)
+                                    </span>
+                                    <span>
+                                      ₹{safeN(p.purchaseRate).toLocaleString("en-IN")}
+                                    </span>
+                                  </div>
+                                )}
                               </CardContent>
                             </Card>
                           );

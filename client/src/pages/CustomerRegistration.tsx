@@ -1,3 +1,5 @@
+import { openWarrantyCard } from "@/lib/warrantyCard";
+import { VehicleServicesPicker } from "@/components/VehicleServicesPicker";
 import { useMemo, useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -183,7 +185,9 @@ const vehicleFormSchema = z
     vehiclePhoto: z.string().optional(),
     isNewVehicle: z.string().min(1, "Please select vehicle condition"),
     chassisNumber: z.string().optional(),
-    fittingCharge: z.coerce.number().min(0).default(0),
+    services: z
+      .array(z.object({ name: z.string(), charge: z.coerce.number().min(0) }))
+      .default([]),
     selectedParts: z.array(selectedPartSchema).default([]),
     warrantyCards: z.array(warrantyCardSchema).default([]),
   })
@@ -311,7 +315,7 @@ export default function CustomerRegistration() {
       vehiclePhoto: "",
       isNewVehicle: "",
       chassisNumber: "",
-      fittingCharge: 0,
+      services: [],
       selectedParts: [],
       warrantyCards: [],
     },
@@ -681,7 +685,7 @@ export default function CustomerRegistration() {
         isNewVehicle: data.isNewVehicle === "true",
         chassisNumber:
           data.isNewVehicle === "true" ? data.chassisNumber : undefined,
-        fittingCharge: data.fittingCharge || 0,
+        services: data.services || [],
         selectedParts: data.selectedParts || [],
         warrantyCards: data.warrantyCards || [],
       });
@@ -1768,44 +1772,17 @@ export default function CustomerRegistration() {
 
                     {(user?.role === "Admin" ||
                       user?.role === "Sales Executive") && (
-                      <FormField
-                        control={vehicleForm.control}
-                        name="fittingCharge"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>
-                              Custom Fitting / Labour Charge
-                            </FormLabel>
-                            <select
-                              className="mb-2 h-9 w-full rounded-md border bg-background px-3 text-sm"
-                              value=""
-                              onChange={(e) => {
-                                const svc = servicePrices.find((x) => x._id === e.target.value);
-                                if (svc) field.onChange(Number(field.value || 0) + svc.amount);
-                              }}
-                              data-testid="select-service-price"
-                            >
-                              <option value="">Add a service (amount is added below)...</option>
-                              {servicePrices.map((x) => (
-                                <option key={x._id} value={x._id}>
-                                  {x.name} - ₹{x.amount}
-                                </option>
-                              ))}
-                            </select>
-                            <FormControl>
-                              <Input
-                                {...field}
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="0"
-                                data-testid="input-registration-fitting-charge"
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                      <FormItem>
+                        <FormLabel>
+                          Ledger / Services (custom price per customer)
+                        </FormLabel>
+                        <VehicleServicesPicker
+                          value={vehicleForm.watch("services")}
+                          onChange={(rows) =>
+                            vehicleForm.setValue("services", rows)
+                          }
+                        />
+                      </FormItem>
                     )}
 
                     {selectedModel &&
@@ -2113,8 +2090,8 @@ export default function CustomerRegistration() {
                           </CardTitle>
                         </div>
                         <CardDescription className="text-emerald-700 dark:text-emerald-300">
-                          Add a photo of the vehicle for our records. Skip it if the
-                          customer came without the vehicle.
+                          Add a photo of the vehicle for our records. Skip it if
+                          the customer came without the vehicle.
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="pb-10">
@@ -2169,14 +2146,34 @@ export default function CustomerRegistration() {
                                   </p>
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => removeWarrantyCard(wc.partId)}
-                                className="text-xs text-red-600 dark:text-red-400 hover:underline"
-                                data-testid={`button-remove-warranty-display-${wc.partId}`}
-                              >
-                                Remove
-                              </button>
+                              <div className="flex items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => openWarrantyCard(wc.fileData)}
+                                  className="text-xs text-primary hover:underline"
+                                  data-testid={`button-view-warranty-${wc.partId}`}
+                                >
+                                  View
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openWarrantyCard(wc.fileData, true)
+                                  }
+                                  className="text-xs text-primary hover:underline"
+                                  data-testid={`button-print-warranty-${wc.partId}`}
+                                >
+                                  Print
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeWarrantyCard(wc.partId)}
+                                  className="text-xs text-red-600 dark:text-red-400 hover:underline"
+                                  data-testid={`button-remove-warranty-display-${wc.partId}`}
+                                >
+                                  Remove
+                                </button>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -2291,7 +2288,10 @@ export default function CustomerRegistration() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="next-steps">
+                <div
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-5"
+                  data-testid="next-steps"
+                >
                   {[
                     ["Inquiry", "/inquiries"],
                     ["Quotation", "/quotations"],
@@ -2300,7 +2300,11 @@ export default function CustomerRegistration() {
                     ["Warranty", "/warranty-claims"],
                   ].map(([label, href]) => (
                     <Link key={href} href={href}>
-                      <Button type="button" variant="outline" className="w-full">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                      >
                         {label}
                       </Button>
                     </Link>

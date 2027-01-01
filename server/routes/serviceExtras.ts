@@ -61,7 +61,7 @@ export function registerServiceExtrasRoutes(app: Express) {
 
   /**
    * Cashier / counter scan: scanning a part's barcode marks it checked on the job.
-   * A barcode that is not on the job is an add-on: it is added, and labour is told.
+   * A barcode that is not among the items the salesman selected is a mismatch and is refused.
    */
   // Labour cannot tick their own parts: only counter / sales / management scan.
   app.post("/api/service-visits/:id/scan", requireAuth, requireRole("Admin", "Manager", "Sales Executive", "Cashier"), async (req, res) => {
@@ -78,26 +78,16 @@ export function registerServiceExtrasRoutes(app: Express) {
       if (!product) return res.status(404).json({ error: `No product with barcode ${code}` });
 
       const line = visit.partsUsed.find((p: any) => String(p.productId) === String(product._id) && !p.scanned);
-      let addOn = false;
-      if (line) {
-        line.scanned = true;
-      } else {
-        addOn = true;
-        visit.partsUsed.push({
-          productId: product._id,
-          name: product.productName,
-          quantity: 1,
-          price: Number(product.sellingPrice || 0),
-          scanned: true,
-        });
-        await Notification.create({
-          message: `Add-on item scanned for ${visit.vehicleReg}: ${product.productName}`,
-          type: "info",
-          targetRole: "Service Staff",
-          relatedId: visit._id,
-          link: "/visits",
+      if (!line) {
+        const done = visit.partsUsed.some((p: any) => String(p.productId) === String(product._id));
+        return res.status(409).json({
+          error: done
+            ? `${product.productName} is already scanned`
+            : `Barcode error: ${product.productName} was not selected for this job. Select it manually first, or scan the right item.`,
         });
       }
+      line.scanned = true;
+      const addOn = false;
       // The cashier's scan request is answered once every catalogue part is checked.
       if (!visit.partsUsed.some((p: any) => p.productId && !p.scanned)) visit.scanRequested = false;
       await visit.save();

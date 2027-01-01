@@ -149,21 +149,30 @@ export default function Invoices() {
     },
   });
 
+  // Any registered customer can be billed: a finished job if they have one,
+  // else a counter sale (small purchase, no service visit).
+  const [customerSearch, setCustomerSearch] = useState("");
+  const { data: customerData } = useQuery<any>({
+    queryKey: ["/api/dashboard/customer-search", "invoice", customerSearch],
+    enabled: showManualInvoiceDialog,
+    queryFn: async () => {
+      const params = new URLSearchParams({ all: "1", limit: "25" });
+      if (customerSearch.trim()) params.set("search", customerSearch.trim());
+      const res = await fetch(`/api/dashboard/customer-search?${params}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load customers");
+      return res.json();
+    },
+  });
+  const customerOptions: any[] = customerData?.items || [];
+
   const handleOpenInvoiceGeneration = (customerId: string) => {
-    // Find the completed service for this customer
     const completedService = completedServices.find(
       (service) => service.customerId?._id === customerId,
     );
-
-    if (!completedService) {
-      toast({
-        title: "No completed service found for this customer",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setSelectedServiceForInvoice(completedService);
+    const picked = customerOptions.find((c) => c._id === customerId);
+    setSelectedServiceForInvoice(
+      completedService || { counterSale: true, customerId: { _id: customerId, fullName: picked?.fullName } },
+    );
     setShowManualInvoiceDialog(false);
     setShowInvoiceGenerationDialog(true);
   };
@@ -1092,10 +1101,15 @@ export default function Invoices() {
           <DialogHeader>
             <DialogTitle>Create Manual Invoice</DialogTitle>
             <DialogDescription>
-              Select a customer whose service is completed to create an invoice
+              Pick any registered customer. A finished job is billed from the job; otherwise it is a counter sale.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <Input
+              placeholder="Search name, mobile or customer code"
+              value={customerSearch}
+              onChange={(e) => setCustomerSearch(e.target.value)}
+            />
             <Select
               value={selectedCustomerId}
               onValueChange={setSelectedCustomerId}
@@ -1104,20 +1118,16 @@ export default function Invoices() {
                 <SelectValue placeholder="Select a customer..." />
               </SelectTrigger>
               <SelectContent>
-                {Array.isArray(completedServices) &&
-                completedServices.length > 0 ? (
-                  completedServices.map((service: any) => (
-                    <SelectItem
-                      key={service.customerId?._id}
-                      value={service.customerId?._id || ""}
-                    >
-                      {service.customerId?.fullName || "Unknown"} -{" "}
-                      {service.vehicleReg || "N/A"}
+                {customerOptions.length > 0 ? (
+                  customerOptions.map((c: any) => (
+                    <SelectItem key={c._id} value={c._id}>
+                      {c.fullName} - {c.mobileNumber}
+                      {completedServices.some((s: any) => s.customerId?._id === c._id) ? " (job ready to bill)" : ""}
                     </SelectItem>
                   ))
                 ) : (
                   <SelectItem value="empty" disabled>
-                    No completed services available
+                    No customers found
                   </SelectItem>
                 )}
               </SelectContent>

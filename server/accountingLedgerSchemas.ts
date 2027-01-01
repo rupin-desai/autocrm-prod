@@ -35,17 +35,30 @@ export const ledgerCreateSchema = z.object({
   companyId: objectId,
   financialYearId: objectId.optional().nullable(),
   groupId: objectId,
+  // Staff no longer type a code: one is generated. They may set an alias to find the ledger by.
   code: z
     .string()
     .trim()
     .min(1)
     .max(40)
-    .regex(/^[A-Za-z0-9_-]+$/),
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional(),
+  alias: z
+    .string()
+    .trim()
+    .max(40)
+    .regex(/^[A-Za-z0-9]*$/, "Alias can have only letters and numbers")
+    .optional()
+    .default(""),
   name: z.string().trim().min(1).max(160),
   ledgerType: z
     .enum(["general", "cash", "bank", "customer", "supplier"])
     .default("general"),
   description: z.string().trim().max(500).optional().default(""),
+  showInRegistration: z.boolean().optional().default(false),
+  gstApplicable: z.boolean().optional().default(false),
+  gstRate: z.coerce.number().min(0).max(100).optional().default(0),
+  hsn: z.string().trim().max(20).optional().default(""),
   openingBalancePaise: z.coerce
     .number()
     .int()

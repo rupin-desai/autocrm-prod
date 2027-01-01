@@ -5,7 +5,13 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 
 // A barcode scanner types the code then Enter; looks the product up and hands it to the caller.
-export function BarcodeScanInput({ onProduct }: { onProduct: (product: any) => void }) {
+export function BarcodeScanInput({
+  onProduct,
+  placeholder = "Scan item barcode to add to the bill",
+}: {
+  onProduct: (product: any) => void;
+  placeholder?: string;
+}) {
   const { toast } = useToast();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,7 +40,7 @@ export function BarcodeScanInput({ onProduct }: { onProduct: (product: any) => v
         <ScanBarcode className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           className="pl-9"
-          placeholder="Scan item barcode to add to the bill"
+          placeholder={placeholder}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit(e)}

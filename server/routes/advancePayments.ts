@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { AdvancePayment } from "../models/AdvancePayment";
 import { RegistrationCustomer } from "../models/RegistrationCustomer";
 import { RegistrationVehicle } from "../models/RegistrationVehicle";
+import { ServiceVisit } from "../models/ServiceVisit";
 import { requireAuth, requirePermission } from "../middleware";
 import {
   insertAdvancePaymentSchema,
@@ -202,6 +203,38 @@ export function registerAdvancePaymentRoutes(app: Express) {
         res.status(201).json({ ...advance.toObject(), whatsappUpdate: update });
       } catch (error) {
         handleRouteError(res, error, "Failed to record advance payment");
+      }
+    },
+  );
+
+  // The customer has come for the work: the advance moves to Phase I (Inquired) of the service flow.
+  app.post(
+    "/api/advance-payments/:id/start-job",
+    requireAuth,
+    requirePermission("advancePayments", "update"),
+    async (req, res) => {
+      try {
+        const advance = await AdvancePayment.findById(req.params.id);
+        if (!advance) return res.status(404).json({ error: "Advance payment not found" });
+        if (advance.serviceVisitId)
+          return res.status(400).json({ error: "A job was already started for this advance", serviceVisitId: advance.serviceVisitId });
+        if (!advance.vehicleNumber)
+          return res.status(400).json({ error: "Add the vehicle number to this advance first" });
+        const customer: any = await RegistrationCustomer.findById(advance.customerId).lean();
+        if (!customer) return res.status(404).json({ error: "Customer not found" });
+        const visit = await ServiceVisit.create({
+          customerId: advance.customerId,
+          vehicleReg: advance.vehicleNumber,
+          status: "inquired",
+          partsSource: "manual",
+          notes: `Advance ₹${advance.amount}: ${advance.itemOrService}`,
+          ...ownershipFields(await resolveTrustedOwnership(req as any, [customer.companyId])),
+        });
+        advance.serviceVisitId = visit._id;
+        await advance.save();
+        res.json({ serviceVisitId: visit._id });
+      } catch (error) {
+        handleRouteError(res, error, "Failed to start the job");
       }
     },
   );

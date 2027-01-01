@@ -15,7 +15,7 @@ export default function CustomerLedger() {
     queryKey: ["/api/dashboard/customer-search"],
     queryFn: async () => {
       const response = await fetch(
-        "/api/dashboard/customer-search?period=year&limit=100",
+        "/api/dashboard/customer-search?all=1&limit=100",
         { credentials: "include" },
       );
       const data = await response.json();
@@ -82,8 +82,22 @@ export default function CustomerLedger() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>
-              Ledger · Closing balance {money(data?.balancePaise || 0)}
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+              <span>Ledger · Closing balance {money(data?.balancePaise || 0)}</span>
+              {data?.ledgerId && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    window.open(
+                      `/api/accounting/reports/general-ledger?ledgerAccountId=${data.ledgerId}&financialYearId=${context?.financialYear?._id || ""}&page=1&limit=200&format=pdf`,
+                      "_blank",
+                    )
+                  }
+                >
+                  Download PDF
+                </Button>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent>

@@ -14,6 +14,7 @@ interface ServiceWorkflowCardProps {
   showAmounts?: boolean;
   partsCount?: number;
   partNames?: string[];
+  serviceNames?: string[];
   notes?: string;
   onView?: () => void;
   onEdit?: () => void;
@@ -29,6 +30,7 @@ export function ServiceWorkflowCard({
   showAmounts = false,
   partsCount,
   partNames = [],
+  serviceNames = [],
   notes,
   onView,
   onEdit,
@@ -133,15 +135,25 @@ export function ServiceWorkflowCard({
           )}
         </div>
 
-        {partNames.length > 0 && (
-          <p
-            className="text-xs text-muted-foreground line-clamp-2"
-            title={partNames.join(", ")}
-            data-testid={`text-parts-${vehicleReg}`}
-          >
-            {partNames.slice(0, 3).join(", ")}
-            {partNames.length > 3 && ` +${partNames.length - 3} more`}
-          </p>
+        {(partNames.length > 0 || serviceNames.length > 0) && (
+          <div className="space-y-0.5 text-xs text-muted-foreground" data-testid={`text-parts-${vehicleReg}`}>
+            {/* First two of each on the card; View shows the full list. */}
+            {serviceNames.length > 0 && (
+              <p title={serviceNames.join(", ")}>
+                Ledger: {serviceNames.slice(0, 2).join(", ")}
+                {serviceNames.length > 2 && ` +${serviceNames.length - 2} more`}
+              </p>
+            )}
+            {partNames.length > 0 && (
+              <p title={partNames.join(", ")}>
+                Parts: {partNames.slice(0, 2).join(", ")}
+                {partNames.length > 2 && ` +${partNames.length - 2} more`}
+              </p>
+            )}
+            {(partNames.length > 2 || serviceNames.length > 2) && (
+              <p className="text-primary">Click View to see all</p>
+            )}
+          </div>
         )}
 
         {showAmounts && totalAmount !== undefined && totalAmount > 0 && (

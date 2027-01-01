@@ -424,7 +424,12 @@ export default function Dashboard() {
     }
   };
 
-  const kpiData = getRoleKPIs();
+  // Admin/Manager/Cashier already get sales, collections and pending in the Business Overview above.
+  const OVERVIEW_ROLES = ["Admin", "Manager", "Cashier"];
+  const DUPLICATE_KPIS = ["Today's Sales", "UPI Collection", "Card Collection", "Cash Collection", "Pending Amount", "Total Customers"];
+  const kpiData = getRoleKPIs().filter(
+    (k) => !(OVERVIEW_ROLES.includes(user?.role || "") && DUPLICATE_KPIS.includes(k.title)),
+  );
   const showStatsLoading = statsLoading;
   const showVisitsLoading = visitsLoading && !statsLoading;
 

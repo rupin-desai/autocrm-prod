@@ -32,7 +32,7 @@ type AuthRequest = Request & {
   };
 };
 
-const DEFAULT_GROUPS = [
+export const DEFAULT_GROUPS = [
   {
     code: "EQ",
     name: "Capital Account",
@@ -128,6 +128,15 @@ const DEFAULT_GROUPS = [
     normalBalance: "credit",
   },
 ];
+
+// Ledgers keep an internal code (reports and mappings rely on it); staff never type it.
+export async function nextLedgerCode(companyId: string) {
+  let n = await LedgerAccount.countDocuments({ companyId });
+  for (;;) {
+    const code = `L${String(++n).padStart(5, "0")}`;
+    if (!(await LedgerAccount.exists({ companyId, code }))) return code;
+  }
+}
 
 function currentUserId(req: AuthRequest) {
   return req.session.userId as string;
@@ -515,6 +524,7 @@ export function registerAccountingLedgerRoutes(app: Express) {
           filter.$or = [
             { name: new RegExp(safe, "i") },
             { code: new RegExp(safe, "i") },
+            { alias: new RegExp(safe, "i") },
           ];
         }
         const skip = (query.page - 1) * query.limit;
@@ -594,7 +604,7 @@ export function registerAccountingLedgerRoutes(app: Express) {
             .json({ error: "Select a financial year for the opening balance" });
         const ledger = await LedgerAccount.create({
           ...data,
-          code: data.code.toUpperCase(),
+          code: data.code ? data.code.toUpperCase() : await nextLedgerCode(data.companyId),
           createdBy: currentUserId(request),
           updatedBy: currentUserId(request),
         });
@@ -626,7 +636,7 @@ export function registerAccountingLedgerRoutes(app: Express) {
         res.status(error?.code === 11000 ? 409 : 400).json({
           error:
             error?.code === 11000
-              ? "Ledger code already exists in this company"
+              ? "That alias is already used by another ledger"
               : error?.issues?.[0]?.message ||
                 "Failed to create ledger account",
         });
@@ -692,7 +702,7 @@ export function registerAccountingLedgerRoutes(app: Express) {
         res.status(error?.code === 11000 ? 409 : 400).json({
           error:
             error?.code === 11000
-              ? "Ledger code already exists in this company"
+              ? "That alias is already used by another ledger"
               : error?.issues?.[0]?.message ||
                 "Failed to update ledger account",
         });

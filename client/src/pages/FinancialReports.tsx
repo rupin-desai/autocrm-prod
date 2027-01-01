@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearch } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,15 @@ const reports: Record<string, string> = {
   "gst-summary": "GST Summary",
   advances: "Advances",
   clearing: "Clearing Accounts",
+  "register-all": "Register: All Vouchers",
+  "register-receipts": "Register: Receipts",
+  "register-payments": "Register: Payments",
+  "register-purchase": "Register: Purchase",
+  "register-sales": "Register: Sales",
+  "register-contra": "Register: Contra",
+  "register-journal": "Register: Journal",
+  "register-debit-note": "Register: Debit Notes",
+  "register-credit-note": "Register: Credit Notes",
 };
 export default function FinancialReports() {
   const [type, setType] = useState("trial-balance");
@@ -50,6 +59,13 @@ export default function FinancialReports() {
   }, [urlType]);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  // Party-wise ledger: pick one ledger (customer, supplier, bank...) for the General Ledger.
+  const [ledgerId, setLedgerId] = useState("");
+  const ledgers = useQuery<any>({
+    queryKey: ["/api/accounting/ledgers", "report-picker"],
+    queryFn: () => get("/api/accounting/ledgers?limit=100"),
+    enabled: type === "general-ledger",
+  });
   const context = useQuery<any>({
     queryKey: ["/api/accounting/context"],
     queryFn: () => get("/api/accounting/context"),
@@ -61,8 +77,10 @@ export default function FinancialReports() {
   });
   if (fromDate) params.set("fromDate", fromDate);
   if (toDate) params.set("toDate", toDate);
+  if (type === "general-ledger" && ledgerId)
+    params.set("ledgerAccountId", ledgerId);
   const report = useQuery<any>({
-    queryKey: ["/api/accounting/reports", type, fromDate, toDate],
+    queryKey: ["/api/accounting/reports", type, fromDate, toDate, ledgerId],
     queryFn: () => get(`/api/accounting/reports/${type}?${params}`),
     enabled: Boolean(context.data?.financialYear?._id),
   });
@@ -71,6 +89,30 @@ export default function FinancialReports() {
   const exportCsv = () =>
     window.open(
       `/api/accounting/reports/${type}?${params}&format=csv`,
+      "_blank",
+    );
+  const qc = useQueryClient();
+  // Posts every invoice, payment, advance, expense and receipt that is not in the books yet.
+  const sync = useMutation({
+    mutationFn: async () => {
+      const r = await fetch("/api/accounting/sync", {
+        method: "POST",
+        credentials: "include",
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Sync failed");
+      return d as {
+        posted: number;
+        failed: { kind: string; ref: string; error: string }[];
+        skipped: number;
+      };
+    },
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["/api/accounting/reports"] }),
+  });
+  const exportPdf = () =>
+    window.open(
+      `/api/accounting/reports/${type}?${params}&format=pdf`,
       "_blank",
     );
   return (
@@ -82,6 +124,48 @@ export default function FinancialReports() {
           {context.data?.financialYear?.label || "Loading"}
         </p>
       </div>
+      <Card>
+        <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
+          <CardTitle>Books sync</CardTitle>
+          <Button
+            size="sm"
+            onClick={() => sync.mutate()}
+            disabled={sync.isPending}
+            data-testid="button-sync-books"
+          >
+            {sync.isPending ? "Syncing…" : "Sync to books"}
+          </Button>
+        </CardHeader>
+        <CardContent className="text-sm">
+          <p className="text-muted-foreground">
+            Invoices, payments, advances, expenses and receipts post to the
+            books automatically. Use this to post anything still waiting.
+          </p>
+          {sync.error && (
+            <p className="mt-2 text-destructive">
+              {(sync.error as Error).message}
+            </p>
+          )}
+          {sync.data && (
+            <div className="mt-2 space-y-1" data-testid="sync-result">
+              <p>
+                Posted {sync.data.posted}
+                {sync.data.skipped
+                  ? ` · ${sync.data.skipped} skipped (no company)`
+                  : ""}
+                {sync.data.failed.length
+                  ? ` · ${sync.data.failed.length} could not be posted`
+                  : " · nothing failed"}
+              </p>
+              {sync.data.failed.slice(0, 10).map((f, i) => (
+                <p key={i} className="text-destructive">
+                  {f.kind} {f.ref}: {f.error}
+                </p>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Report selection and filters</CardTitle>
@@ -117,9 +201,30 @@ export default function FinancialReports() {
               onChange={(e) => setToDate(e.target.value)}
             />
           </div>
-          <div className="flex items-end">
+          {type === "general-ledger" && (
+            <div className="md:col-span-2">
+              <Label>Ledger (leave empty for all)</Label>
+              <select
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                value={ledgerId}
+                onChange={(e) => setLedgerId(e.target.value)}
+              >
+                <option value="">All ledgers</option>
+                {(ledgers.data?.items || []).map((l: any) => (
+                  <option key={l._id} value={l._id}>
+                    {l.alias ? `${l.alias} — ` : ""}
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="flex items-end gap-2">
             <Button variant="outline" onClick={exportCsv}>
               Export CSV
+            </Button>
+            <Button variant="outline" onClick={exportPdf}>
+              Download PDF
             </Button>
           </div>
         </CardContent>
@@ -165,26 +270,61 @@ export default function FinancialReports() {
               </div>
             </div>
           ) : type === "balance-sheet" ? (
-            <div className="grid gap-3 md:grid-cols-3">
-              <div>
-                Assets
-                <br />
-                <strong>{money(data.assetTotalPaise)}</strong>
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                {[
+                  {
+                    title: "Liabilities & Equity",
+                    sections: data.liabilitySections,
+                    total: data.liabilitiesAndEquityPaise,
+                  },
+                  {
+                    title: "Assets",
+                    sections: data.assetSections,
+                    total: data.assetTotalPaise,
+                  },
+                ].map((side) => (
+                  <div key={side.title} className="rounded-lg border p-3">
+                    <h3 className="mb-2 font-semibold">{side.title}</h3>
+                    {(side.sections || []).length === 0 && (
+                      <p className="text-sm text-muted-foreground">
+                        Nothing posted yet.
+                      </p>
+                    )}
+                    {(side.sections || []).map((section: any) => (
+                      <div key={section.name} className="mb-3">
+                        <div className="flex justify-between border-b py-1 font-medium">
+                          <span>{section.name}</span>
+                          <span>{money(section.totalPaise)}</span>
+                        </div>
+                        {section.rows.map((row: any, i: number) => (
+                          <div
+                            key={i}
+                            className="flex justify-between py-0.5 pl-3 text-sm text-muted-foreground"
+                          >
+                            <span>
+                              {row.name}
+                              {row.groupName && row.groupName !== section.name
+                                ? ` (${row.groupName})`
+                                : ""}
+                            </span>
+                            <span>{money(row.amountPaise)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    <div className="flex justify-between border-t pt-2 font-semibold">
+                      <span>Total</span>
+                      <span>{money(side.total)}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div>
-                Liabilities + Equity
-                <br />
-                <strong>{money(data.liabilitiesAndEquityPaise)}</strong>
-              </div>
-              <div>
-                Status
-                <br />
-                <Badge variant={data.balanced ? "default" : "destructive"}>
-                  {data.balanced
-                    ? "Balanced"
-                    : `Difference ${money(data.differencePaise)}`}
-                </Badge>
-              </div>
+              <Badge variant={data.balanced ? "default" : "destructive"}>
+                {data.balanced
+                  ? "Balanced"
+                  : `Difference ${money(data.differencePaise)}`}
+              </Badge>
             </div>
           ) : type === "cash-flow" ? (
             <div className="grid gap-3 md:grid-cols-4">
@@ -219,7 +359,7 @@ export default function FinancialReports() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Code</TableHead>
+                    <TableHead>Alias</TableHead>
                     <TableHead>Ledger</TableHead>
                     <TableHead>Opening Dr</TableHead>
                     <TableHead>Opening Cr</TableHead>
@@ -232,7 +372,7 @@ export default function FinancialReports() {
                 <TableBody>
                   {rows.map((row: any) => (
                     <TableRow key={row.ledgerAccountId}>
-                      <TableCell>{row.code}</TableCell>
+                      <TableCell>{row.alias || "—"}</TableCell>
                       <TableCell>{row.name}</TableCell>
                       <TableCell>{money(row.openingDebitPaise)}</TableCell>
                       <TableCell>{money(row.openingCreditPaise)}</TableCell>
@@ -250,61 +390,69 @@ export default function FinancialReports() {
               No posted accounting records found.
             </p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Voucher</TableHead>
-                  <TableHead>Ledger/Reference</TableHead>
-                  <TableHead>Debit</TableHead>
-                  <TableHead>Credit</TableHead>
-                  <TableHead>Balance/Value</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row: any, index: number) => (
-                  <TableRow
-                    key={
-                      row.voucherId || row.ledgerAccountId || row._id || index
-                    }
-                  >
-                    <TableCell>
-                      {row.date
-                        ? new Date(row.date).toLocaleDateString("en-IN")
-                        : "—"}
-                    </TableCell>
-                    <TableCell>
-                      {row.voucherNumber || row.voucherType || "—"}
-                    </TableCell>
-                    <TableCell>
-                      {row.ledgerName ||
-                        row.name ||
-                        row.referenceNumber ||
-                        row.productId?.productName ||
-                        "—"}
-                    </TableCell>
-                    <TableCell>
-                      {money(
-                        row.debitPaise ||
-                          row.totalDebitPaise ||
-                          row.inventoryValuePaise,
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {money(row.creditPaise || row.totalCreditPaise)}
-                    </TableCell>
-                    <TableCell>
-                      {money(
-                        row.runningBalancePaise ||
-                          row.totalValuePaise ||
-                          row.closingDebitPaise ||
-                          row.closingCreditPaise,
-                      )}
-                    </TableCell>
+            <>
+              {data.openingPaise !== undefined && (
+                <p className="mb-2 text-sm">
+                  {data.ledgerName}: opening {money(data.openingPaise)} ·
+                  closing {money(data.closingPaise)}
+                </p>
+              )}
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Voucher</TableHead>
+                    <TableHead>Ledger/Reference</TableHead>
+                    <TableHead>Debit</TableHead>
+                    <TableHead>Credit</TableHead>
+                    <TableHead>Balance/Value</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row: any, index: number) => (
+                    <TableRow
+                      key={
+                        row.voucherId || row.ledgerAccountId || row._id || index
+                      }
+                    >
+                      <TableCell>
+                        {row.date
+                          ? new Date(row.date).toLocaleDateString("en-IN")
+                          : "—"}
+                      </TableCell>
+                      <TableCell>
+                        {row.voucherNumber || row.voucherType || "—"}
+                      </TableCell>
+                      <TableCell>
+                        {row.ledgerName ||
+                          row.name ||
+                          row.referenceNumber ||
+                          row.productId?.productName ||
+                          "—"}
+                      </TableCell>
+                      <TableCell>
+                        {money(
+                          row.debitPaise ||
+                            row.totalDebitPaise ||
+                            row.inventoryValuePaise,
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {money(row.creditPaise || row.totalCreditPaise)}
+                      </TableCell>
+                      <TableCell>
+                        {money(
+                          row.runningBalancePaise ||
+                            row.totalValuePaise ||
+                            row.closingDebitPaise ||
+                            row.closingCreditPaise,
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </>
           )}
         </CardContent>
       </Card>

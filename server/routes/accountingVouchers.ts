@@ -1,6 +1,6 @@
 import type { Express, Request } from "express";
 import mongoose from "mongoose";
-import { requireAuth, requirePermission } from "../middleware";
+import { requireAuth, requirePermission, requireRole } from "../middleware";
 import { hasPermission } from "../auth";
 import { AccountingVoucher } from "../models/AccountingVoucher";
 import { LedgerAccount } from "../models/LedgerAccount";
@@ -262,6 +262,27 @@ export function registerAccountingVoucherRoutes(app: Express) {
         await v.save();
         await audit(req as AuthRequest, v, "updated", v._id);
         res.json(v);
+      } catch (e) {
+        res.status(400).json({ error: errorMessage(e) });
+      }
+    },
+  );
+
+  // A draft or cancelled voucher can be deleted by the Admin. A posted one never can: reverse it instead.
+  app.delete(
+    "/api/accounting/vouchers/:id",
+    requireAuth,
+    requireRole("Admin"),
+    async (req, res) => {
+      try {
+        const v: any = await AccountingVoucher.findById(req.params.id);
+        if (!v || !(await company(req as AuthRequest, String(v.companyId))))
+          return res.status(404).json({ error: "Voucher not found" });
+        if (!["draft", "cancelled"].includes(v.status))
+          return res.status(409).json({ error: "Only draft or cancelled vouchers can be deleted. Reverse a posted voucher instead." });
+        await audit(req as AuthRequest, v, "deleted", v._id);
+        await v.deleteOne();
+        res.json({ success: true });
       } catch (e) {
         res.status(400).json({ error: errorMessage(e) });
       }

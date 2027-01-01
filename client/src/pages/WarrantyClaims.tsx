@@ -89,6 +89,8 @@ const emptyIntake = {
   customerName: "",
   customerMobile: "",
   vehicleNumber: "",
+  invoiceId: "",
+  productId: "",
   itemName: "",
   quantity: "1",
   problem: "",
@@ -154,7 +156,7 @@ export default function WarrantyClaims() {
     queryKey: ["/api/dashboard/customer-search", "warranty", customerSearch],
     enabled: intakeOpen,
     queryFn: async () => {
-      const params = new URLSearchParams({ period: "year", limit: "25" });
+      const params = new URLSearchParams({ all: "1", limit: "25" });
       if (customerSearch.trim()) params.set("search", customerSearch.trim());
       const res = await fetch(`/api/dashboard/customer-search?${params}`, {
         credentials: "include",
@@ -171,6 +173,13 @@ export default function WarrantyClaims() {
     });
   };
 
+  // The customer's sales bills, then the items on the chosen bill.
+  const { data: customerBills = [] } = useQuery<any[]>({
+    queryKey: [`/api/invoices?customerId=${intake.customerId}&status=approved`],
+    enabled: !!intake.customerId,
+  });
+  const chosenBill = customerBills.find((b: any) => b._id === intake.invoiceId);
+
   const intakeMutation = useMutation({
     mutationFn: async () => {
       if (!intake.customerId && !intake.customerName.trim())
@@ -181,6 +190,8 @@ export default function WarrantyClaims() {
       const res = await apiRequest("POST", "/api/warranty-claims", {
         ...intake,
         customerId: intake.customerId || undefined,
+        invoiceId: intake.invoiceId || undefined,
+        productId: intake.productId || undefined,
         customerName: intake.customerName || "Walk-in",
         quantity: Number(intake.quantity),
         reminderDays: Number(intake.reminderDays),
@@ -679,6 +690,8 @@ export default function WarrantyClaims() {
                   );
                   setIntake({
                     ...intake,
+                    invoiceId: "",
+                    productId: "",
                     customerId,
                     customerName: c?.fullName || intake.customerName,
                     customerMobile: c?.mobileNumber || intake.customerMobile,
@@ -697,6 +710,49 @@ export default function WarrantyClaims() {
                 </SelectContent>
               </Select>
             </div>
+
+            {intake.customerId && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <Label>Sales bill (invoice number)</Label>
+                  <select
+                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                    value={intake.invoiceId}
+                    onChange={(e) => setIntake({ ...intake, invoiceId: e.target.value, productId: "", itemName: "" })}
+                    data-testid="select-wc-invoice"
+                  >
+                    <option value="">{customerBills.length ? "Select the bill" : "No bills for this customer"}</option>
+                    {customerBills.map((b: any) => (
+                      <option key={b._id} value={b._id}>
+                        {b.invoiceNumber} · {shortDate(b.createdAt)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <Label>Product from that bill</Label>
+                  <select
+                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                    value={intake.productId}
+                    disabled={!chosenBill}
+                    onChange={(e) => {
+                      const it = (chosenBill?.items || []).find((i: any) => String(i.productId) === e.target.value);
+                      setIntake({ ...intake, productId: e.target.value, itemName: it?.name || intake.itemName });
+                    }}
+                    data-testid="select-wc-product"
+                  >
+                    <option value="">Select the product</option>
+                    {(chosenBill?.items || [])
+                      .filter((i: any) => i.type === "product" && i.productId)
+                      .map((i: any) => (
+                        <option key={i.productId} value={i.productId}>
+                          {i.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>

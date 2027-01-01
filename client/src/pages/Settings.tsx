@@ -454,6 +454,10 @@ export default function Settings() {
         )}
         {user?.role === "Admin" && (
           <TabsContent value="payment-accounts" className="space-y-4">
+            <p className="rounded-md border bg-muted/40 p-3 text-sm">
+              Bank and cash accounts are now Finance ledgers. Create them in Finance → Ledger management
+              (type Bank or Cash). The old accounts below stay until you remove them.
+            </p>
             <PaymentAccountSettings />
           </TabsContent>
         )}

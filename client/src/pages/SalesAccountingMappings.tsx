@@ -135,7 +135,7 @@ export default function SalesAccountingMappings() {
                   <option value="">Not configured</option>
                   {ledgerItems.map((ledger: any) => (
                     <option key={ledger._id} value={ledger._id}>
-                      {ledger.code} — {ledger.name} ({ledger.ledgerType})
+                      {ledger.alias ? `${ledger.alias} — ` : ""}{ledger.name} ({ledger.ledgerType})
                     </option>
                   ))}
                 </select>

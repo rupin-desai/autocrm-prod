@@ -19,6 +19,8 @@ import { registerAccountingLedgerRoutes } from "./accountingLedger";
 import { registerAccountingVoucherRoutes } from "./accountingVouchers";
 import { registerSalesAccountingRoutes } from "./salesAccounting";
 import { registerSalesIntegrationRoutes } from "./salesIntegration";
+import { registerBookSyncRoutes } from "./bookSync";
+import { registerStockQueryRoutes } from "./stockQuery";
 import { registerSalesReconciliationRoutes } from "./salesReconciliation";
 import { registerPurchaseAccountingRoutes } from "./purchaseAccounting";
 import { registerInventoryAccountingRoutes } from "./inventoryAccounting";
@@ -46,6 +48,8 @@ export function registerV2Routes(app: Express) {
   registerAccountingVoucherRoutes(app);
   registerSalesAccountingRoutes(app);
   registerSalesIntegrationRoutes(app);
+  registerBookSyncRoutes(app);
+  registerStockQueryRoutes(app);
   registerSalesReconciliationRoutes(app);
   registerPurchaseAccountingRoutes(app);
   registerInventoryAccountingRoutes(app);

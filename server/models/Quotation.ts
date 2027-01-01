@@ -54,6 +54,8 @@ const quotationSchema = new mongoose.Schema(
 
     // "Set a reminder for when the customer is expected to come for work"
     expectedVisitDate: { type: Date },
+    // When the car is to be delivered back to the customer.
+    expectedDeliveryDate: { type: Date },
     reminderDays: { type: Number, default: 7, min: 0 },
     reminderDate: { type: Date },
     reminderSentAt: { type: Date },
@@ -61,7 +63,7 @@ const quotationSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["draft", "sent", "accepted", "rejected", "converted", "expired"],
+      enum: ["draft", "sent", "accepted", "rejected", "converted", "expired", "closed"],
       default: "draft",
     },
 

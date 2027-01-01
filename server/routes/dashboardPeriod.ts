@@ -488,7 +488,8 @@ export function registerDashboardPeriodRoutes(app: Express) {
             createdAt: within,
           });
           query._id = { $in: ids };
-        } else {
+        } else if (req.query.all !== "1") {
+          // Pickers on other screens pass all=1: a customer is usable from the moment they are registered.
           query.createdAt = within;
         }
 

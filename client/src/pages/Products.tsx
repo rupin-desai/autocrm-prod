@@ -1,3 +1,4 @@
+import { GST_RATES } from "@shared/gstRates";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -97,7 +98,9 @@ export default function Products() {
     productName: "",
     productId: "",
     hsnNumber: "",
-    gstRate: "18",
+    purchaseRate: "",
+    godown: "",
+    gstRate: "",
     barcode: "",
     barcodeImage: "",
     mrp: "",
@@ -218,9 +221,13 @@ export default function Products() {
       id: string;
       showOnWebsite: boolean;
     }) => {
-      const response = await apiRequest("PATCH", `/api/website/products/${id}`, {
-        showOnWebsite,
-      });
+      const response = await apiRequest(
+        "PATCH",
+        `/api/website/products/${id}`,
+        {
+          showOnWebsite,
+        },
+      );
       return response.json();
     },
     onSuccess: () => {
@@ -314,7 +321,9 @@ export default function Products() {
       productName: "",
       productId: "",
       hsnNumber: "",
-      gstRate: "18",
+      purchaseRate: "",
+      godown: "",
+      gstRate: "",
       barcode: "",
       barcodeImage: "",
       mrp: "",
@@ -453,7 +462,9 @@ export default function Products() {
       productName: product.productName || "",
       category: product.category || "",
       hsnNumber: product.hsnNumber || "",
-      gstRate: String(product.gstRate ?? 18),
+      purchaseRate: product.purchaseRate ? String(product.purchaseRate) : "",
+      godown: product.godown || "",
+      gstRate: String(product.gstRate ?? ""),
       barcode: product.barcode || "",
       mrp: product.mrp,
       sellingPrice: product.sellingPrice,
@@ -600,6 +611,8 @@ export default function Products() {
       productName: formData.productName,
       productId: formData.productId || undefined,
       hsnNumber: formData.hsnNumber || undefined,
+      purchaseRate: Number(formData.purchaseRate) || 0,
+      godown: formData.godown || "",
       gstRate: Number(formData.gstRate) || 0,
       barcode: formData.barcode,
       barcodeImage: formData.barcodeImage,
@@ -637,7 +650,9 @@ export default function Products() {
       productName: product.productName || "",
       productId: product.productId || "",
       hsnNumber: product.hsnNumber || "",
-      gstRate: String(product.gstRate ?? 18),
+      purchaseRate: product.purchaseRate ? String(product.purchaseRate) : "",
+      godown: product.godown || "",
+      gstRate: String(product.gstRate ?? ""),
       barcode: product.barcode || "",
       barcodeImage: product.barcodeImage || "",
       mrp: product.mrp?.toString() || "",
@@ -741,6 +756,8 @@ export default function Products() {
         productName: formData.productName,
         productId: formData.productId || undefined,
         hsnNumber: formData.hsnNumber || undefined,
+        purchaseRate: Number(formData.purchaseRate) || 0,
+        godown: formData.godown || "",
         gstRate: Number(formData.gstRate) || 0,
         barcode: formData.barcode,
         barcodeImage: formData.barcodeImage,
@@ -1007,16 +1024,55 @@ export default function Products() {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="gstRate">GST % (included in price)</Label>
+        <Label htmlFor="godown">Godown / location</Label>
         <Input
-          id="gstRate"
+          id="godown"
+          list="product-godowns"
+          value={formData.godown}
+          onChange={(e) => setFormData({ ...formData, godown: e.target.value })}
+          placeholder="e.g. Main godown, Shelf A2"
+          data-testid="input-product-godown"
+        />
+        <datalist id="product-godowns">
+          {Array.from(new Set((products || []).map((p: any) => p.godown).filter(Boolean))).map((g: any) => (
+            <option key={g} value={g} />
+          ))}
+        </datalist>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="purchaseRate">Purchase rate (without GST) ₹</Label>
+        <Input
+          id="purchaseRate"
           type="number"
           min="0"
-          max="100"
-          value={formData.gstRate}
-          onChange={(e) => setFormData({ ...formData, gstRate: e.target.value })}
-          data-testid="input-product-gst"
+          step="0.01"
+          value={formData.purchaseRate}
+          onChange={(e) => setFormData({ ...formData, purchaseRate: e.target.value })}
+          placeholder="What you pay the supplier"
+          data-testid="input-product-purchase-rate"
         />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="gstRate">GST % (included in price)</Label>
+        <select
+          id="gstRate"
+          required
+          className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+          value={formData.gstRate}
+          onChange={(e) =>
+            setFormData({ ...formData, gstRate: e.target.value })
+          }
+          data-testid="input-product-gst"
+        >
+          <option value="">Select GST %</option>
+          {GST_RATES.map((r) => (
+            <option key={r} value={r}>
+              {r}%
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="space-y-2">

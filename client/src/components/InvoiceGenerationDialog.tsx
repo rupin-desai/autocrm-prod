@@ -43,6 +43,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import { BarcodeScanInput } from "@/components/BarcodeScanInput";
+import { GST_RATES } from "@shared/gstRates";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Plus, Minus, Tag, Calculator, Receipt } from "lucide-react";
 
@@ -56,7 +57,7 @@ const invoiceItemSchema = z.object({
   unitPrice: z.number().min(0, "Price must be positive"),
   total: z.number(),
   hasGst: z.boolean().default(false),
-  gstPercentage: z.number().min(0).max(100).default(18),
+  gstPercentage: z.number().min(0).max(100).default(0),
   gstAmount: z.number().default(0),
   hasWarranty: z.boolean().default(false),
   warrantyCards: z
@@ -94,10 +95,18 @@ export function InvoiceGenerationDialog({
   const { toast } = useToast();
   const [couponValidation, setCouponValidation] = useState<any>(null);
   const { user } = useAuth();
-  const canDiscount = ["Admin", "Manager", "Cashier"].includes(user?.role || "");
+  const canDiscount = ["Admin", "Manager", "Cashier"].includes(
+    user?.role || "",
+  );
   const [discountPct, setDiscountPct] = useState("");
-  const percentOff = (subtotal: number) =>
-    canDiscount ? Math.round(subtotal * (Math.min(100, Number(discountPct) || 0))) / 100 : 0;
+  const [discountAmt, setDiscountAmt] = useState("");
+  // Bill discount is a percent or a rupee amount (typing one clears the other).
+  const percentOff = (subtotal: number) => {
+    if (!canDiscount) return 0;
+    const pct = Math.min(100, Number(discountPct) || 0);
+    if (pct > 0) return Math.round(subtotal * pct) / 100;
+    return Math.min(subtotal, Math.max(0, Number(discountAmt) || 0));
+  };
   const [calculatedTotals, setCalculatedTotals] = useState({
     subtotal: 0,
     discount: 0,
@@ -122,7 +131,7 @@ export function InvoiceGenerationDialog({
           unitPrice: 0,
           total: 0,
           hasGst: false,
-          gstPercentage: 18,
+          gstPercentage: 0,
           gstAmount: 0,
           hasWarranty: false,
           warrantyCards: [],
@@ -250,7 +259,7 @@ export function InvoiceGenerationDialog({
           unitPrice,
           total: (part.quantity || 1) * unitPrice,
           hasGst: false,
-          gstPercentage: 18,
+          gstPercentage: 0,
           gstAmount: 0,
           hasWarranty: !!(freshData?.warranty || part.productId?.warranty),
           warrantyCards: [],
@@ -288,7 +297,7 @@ export function InvoiceGenerationDialog({
           unitPrice: product.price || 0,
           total: product.price || 0,
           hasGst: false,
-          gstPercentage: 18,
+          gstPercentage: 0,
           gstAmount: 0,
           hasWarranty: !!product.warranty,
           warrantyCards: [],
@@ -316,14 +325,16 @@ export function InvoiceGenerationDialog({
       unitPrice: 0,
       total: 0,
       hasGst: false,
-      gstPercentage: 18,
+      gstPercentage: 0,
       gstAmount: 0,
       hasWarranty: false,
       warrantyCards: [],
     };
 
     // One labour line per service set at the counter; else the single total.
-    const serviceLines = (serviceVisit?.services || []).filter((x: any) => x.name);
+    const serviceLines = (serviceVisit?.services || []).filter(
+      (x: any) => x.name,
+    );
     const labourItems = serviceLines.length
       ? serviceLines.map((x: any) => ({
           ...labourChargeItem,
@@ -380,7 +391,7 @@ export function InvoiceGenerationDialog({
       taxAmount: 0,
       total,
     });
-  }, [items, couponValidation, discountPct]);
+  }, [items, couponValidation, discountPct, discountAmt]);
 
   const validateCouponMutation = useMutation({
     mutationFn: async (code: string) => {
@@ -415,8 +426,10 @@ export function InvoiceGenerationDialog({
         "/api/invoices/from-service-visit",
         {
           serviceVisitId: serviceVisit._id,
+          customerId: serviceVisit.customerId?._id,
           ...data,
           discountPercent: canDiscount ? Number(discountPct) || 0 : 0,
+          discountAmount: canDiscount ? Number(discountAmt) || 0 : 0,
         },
       );
       return response.json();
@@ -452,7 +465,7 @@ export function InvoiceGenerationDialog({
         unitPrice: 0,
         total: 0,
         hasGst: false,
-        gstPercentage: 18,
+        gstPercentage: 0,
         gstAmount: 0,
         hasWarranty: false,
         warrantyCards: [],
@@ -465,7 +478,10 @@ export function InvoiceGenerationDialog({
     const current = form.getValues("items");
     const at = current.findIndex((it) => it.productId === p._id);
     if (at >= 0) {
-      form.setValue(`items.${at}.quantity`, (Number(current[at].quantity) || 0) + 1);
+      form.setValue(
+        `items.${at}.quantity`,
+        (Number(current[at].quantity) || 0) + 1,
+      );
       updateItemTotal(at);
       return;
     }
@@ -481,9 +497,9 @@ export function InvoiceGenerationDialog({
         unitPrice: price,
         total: price,
         // GST rate is stored on the product; the price already includes it.
-        hasGst: (p.gstRate ?? 18) > 0,
-        gstPercentage: p.gstRate ?? 18,
-        gstAmount: (price * (p.gstRate ?? 18)) / (100 + (p.gstRate ?? 18)),
+        hasGst: (p.gstRate ?? 0) > 0,
+        gstPercentage: p.gstRate ?? 0,
+        gstAmount: (price * (p.gstRate ?? 0)) / (100 + (p.gstRate ?? 0)),
         hasWarranty: false,
         warrantyCards: [],
       },
@@ -502,7 +518,7 @@ export function InvoiceGenerationDialog({
         unitPrice: 0,
         total: 0,
         hasGst: false,
-        gstPercentage: 18,
+        gstPercentage: 0,
         gstAmount: 0,
         hasWarranty: false,
         warrantyCards: [],
@@ -544,7 +560,7 @@ export function InvoiceGenerationDialog({
     const total = item.unitPrice * item.quantity;
 
     if (item.hasGst) {
-      const gstPercentage = item.gstPercentage || 18;
+      const gstPercentage = Number(item.gstPercentage) || 0;
       const gstAmount = total * (gstPercentage / (100 + gstPercentage));
       form.setValue(`items.${index}.gstAmount`, gstAmount, {
         shouldDirty: true,
@@ -630,8 +646,9 @@ export function InvoiceGenerationDialog({
             Generate Invoice
           </DialogTitle>
           <DialogDescription>
-            Create invoice for service visit -{" "}
-            {serviceVisit?.vehicleReg || "N/A"}
+            {serviceVisit?._id
+              ? `Create invoice for service visit - ${serviceVisit?.vehicleReg || "N/A"}`
+              : `Counter sale for ${serviceVisit?.customerId?.fullName || "customer"}`}
           </DialogDescription>
         </DialogHeader>
 
@@ -912,30 +929,23 @@ export function InvoiceGenerationDialog({
                                     data-testid={`checkbox-gst-${index}`}
                                   />
                                   {item.hasGst && (
-                                    <Input
-                                      type="text"
-                                      inputMode="decimal"
-                                      pattern="[0-9]*\.?[0-9]*"
-                                      value={
-                                        item.gstPercentage === 0
-                                          ? ""
-                                          : item.gstPercentage
+                                    <select
+                                      value={String(item.gstPercentage ?? 0)}
+                                      onChange={(e) =>
+                                        updateGstPercentage(
+                                          index,
+                                          Number(e.target.value),
+                                        )
                                       }
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        if (
-                                          val === "" ||
-                                          /^\d*\.?\d*$/.test(val)
-                                        ) {
-                                          updateGstPercentage(
-                                            index,
-                                            val === "" ? 0 : parseFloat(val),
-                                          );
-                                        }
-                                      }}
-                                      className="w-16 h-8"
+                                      className="h-8 rounded-md border bg-background px-1 text-sm"
                                       data-testid={`input-gst-percentage-${index}`}
-                                    />
+                                    >
+                                      {GST_RATES.map((r) => (
+                                        <option key={r} value={r}>
+                                          {r}%
+                                        </option>
+                                      ))}
+                                    </select>
                                   )}
                                 </div>
                               ) : (
@@ -1241,33 +1251,23 @@ export function InvoiceGenerationDialog({
                                 />
                                 {item.hasGst && (
                                   <div className="flex items-center gap-1">
-                                    <Input
-                                      type="text"
-                                      inputMode="decimal"
-                                      pattern="[0-9]*\.?[0-9]*"
-                                      value={
-                                        item.gstPercentage === 0
-                                          ? ""
-                                          : item.gstPercentage
+                                    <select
+                                      value={String(item.gstPercentage ?? 0)}
+                                      onChange={(e) =>
+                                        updateGstPercentage(
+                                          index,
+                                          Number(e.target.value),
+                                        )
                                       }
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        if (
-                                          val === "" ||
-                                          /^\d*\.?\d*$/.test(val)
-                                        ) {
-                                          updateGstPercentage(
-                                            index,
-                                            val === "" ? 0 : parseFloat(val),
-                                          );
-                                        }
-                                      }}
-                                      className="w-16 h-8 text-sm"
+                                      className="h-8 rounded-md border bg-background px-1 text-sm"
                                       data-testid={`input-gst-percentage-mobile-${index}`}
-                                    />
-                                    <span className="text-xs text-muted-foreground">
-                                      %
-                                    </span>
+                                    >
+                                      {GST_RATES.map((r) => (
+                                        <option key={r} value={r}>
+                                          {r}%
+                                        </option>
+                                      ))}
+                                    </select>
                                   </div>
                                 )}
                               </div>
@@ -1357,18 +1357,38 @@ export function InvoiceGenerationDialog({
                   </div>
 
                   {canDiscount && (
-                    <div className="sm:max-w-[12rem]">
-                      <FormLabel>Bill discount %</FormLabel>
-                      <Input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={discountPct}
-                        onChange={(e) => setDiscountPct(e.target.value)}
-                        placeholder="0"
-                        disabled={!!couponValidation}
-                        data-testid="input-discount-percent"
-                      />
+                    <div className="flex flex-wrap gap-3">
+                      <div className="sm:max-w-[12rem]">
+                        <FormLabel>Bill discount %</FormLabel>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={discountPct}
+                          onChange={(e) => {
+                            setDiscountPct(e.target.value);
+                            setDiscountAmt("");
+                          }}
+                          placeholder="0"
+                          disabled={!!couponValidation}
+                          data-testid="input-discount-percent"
+                        />
+                      </div>
+                      <div className="sm:max-w-[12rem]">
+                        <FormLabel>Bill discount ₹</FormLabel>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={discountAmt}
+                          onChange={(e) => {
+                            setDiscountAmt(e.target.value);
+                            setDiscountPct("");
+                          }}
+                          placeholder="0"
+                          disabled={!!couponValidation}
+                          data-testid="input-discount-amount"
+                        />
+                      </div>
                     </div>
                   )}
 

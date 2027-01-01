@@ -1,3 +1,4 @@
+import { BarcodeScanInput } from "@/components/BarcodeScanInput";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -128,7 +129,7 @@ export default function Inquiries({ online = false }: { online?: boolean }) {
     queryKey: ["/api/dashboard/customer-search", "inquiry", customerSearch],
     enabled: dialogOpen,
     queryFn: async () => {
-      const params = new URLSearchParams({ period: "year", limit: "25" });
+      const params = new URLSearchParams({ all: "1", limit: "25" });
       if (customerSearch.trim()) params.set("search", customerSearch.trim());
       const res = await fetch(`/api/dashboard/customer-search?${params}`, {
         credentials: "include",
@@ -708,6 +709,18 @@ export default function Inquiries({ online = false }: { online?: boolean }) {
             </div>
 
             <div>
+              <div className="mb-2">
+                <BarcodeScanInput
+                  placeholder="Scan a barcode to add that item to this enquiry"
+                  onProduct={(p) =>
+                    addVehiclePartToInquiry({
+                      productId: String(p._id),
+                      name: p.productName || p.name,
+                      price: p.sellingPrice,
+                    })
+                  }
+                />
+              </div>
               <div className="flex items-center justify-between mb-2">
                 <Label>Items inquired about *</Label>
                 <Button

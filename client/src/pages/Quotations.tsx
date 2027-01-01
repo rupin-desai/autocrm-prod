@@ -1,3 +1,5 @@
+import { BarcodeScanInput } from "@/components/BarcodeScanInput";
+import { GST_RATES } from "@shared/gstRates";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -67,6 +69,7 @@ const STATUS_STYLES: Record<string, string> = {
   rejected: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
   converted:
     "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
+  closed: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
   expired:
     "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
 };
@@ -97,7 +100,7 @@ const blankItem: ItemRow = {
   quantity: "1",
   rate: "",
   discountPercent: "0",
-  taxPercent: "18",
+  taxPercent: "0",
 };
 
 export default function Quotations() {
@@ -112,6 +115,7 @@ export default function Quotations() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [customerSearch, setCustomerSearch] = useState("");
   const [convertTarget, setConvertTarget] = useState<any>(null);
+  const [editingId, setEditingId] = useState("");
   const [priceConflict, setPriceConflict] = useState<any>(null);
 
   const [form, setForm] = useState({
@@ -124,6 +128,7 @@ export default function Quotations() {
     quotationDate: new Date().toISOString().slice(0, 10),
     validUntil: "",
     expectedVisitDate: "",
+    expectedDeliveryDate: "",
     reminderDays: "7",
     notes: "",
     terms: "",
@@ -153,7 +158,7 @@ export default function Quotations() {
     queryKey: ["/api/dashboard/customer-search", "quote", customerSearch],
     enabled: dialogOpen,
     queryFn: async () => {
-      const params = new URLSearchParams({ period: "year", limit: "25" });
+      const params = new URLSearchParams({ all: "1", limit: "25" });
       if (customerSearch.trim()) params.set("search", customerSearch.trim());
       const res = await fetch(`/api/dashboard/customer-search?${params}`, {
         credentials: "include",
@@ -192,7 +197,7 @@ export default function Quotations() {
         quantity: "1",
         rate: String(p.sellingPrice ?? 0),
         discountPercent: "0",
-        taxPercent: String(p.gstRate ?? 18),
+        taxPercent: String(p.gstRate ?? 0),
       },
     ]);
   };
@@ -229,11 +234,43 @@ export default function Quotations() {
       quotationDate: new Date().toISOString().slice(0, 10),
       validUntil: "",
       expectedVisitDate: "",
+      expectedDeliveryDate: "",
       reminderDays: "7",
       notes: "",
       terms: "",
     });
     setItems([]);
+    setEditingId("");
+  };
+  const day = (d?: string) => (d ? new Date(d).toISOString().slice(0, 10) : "");
+  const openEdit = (q: any) => {
+    setEditingId(q._id);
+    setForm({
+      customerId: q.customerId || "",
+      customerName: q.customerName || "",
+      customerMobile: q.customerMobile || "",
+      vehicleNumber: q.vehicleNumber || "",
+      vehicleBrand: q.vehicleBrand || "",
+      vehicleModel: q.vehicleModel || "",
+      quotationDate: day(q.quotationDate),
+      validUntil: day(q.validUntil),
+      expectedVisitDate: day(q.expectedVisitDate),
+      expectedDeliveryDate: day(q.expectedDeliveryDate),
+      reminderDays: String(q.reminderDays ?? 7),
+      notes: q.notes || "",
+      terms: q.terms || "",
+    });
+    setItems(
+      (q.items || []).map((i: any) => ({
+        productId: i.productId || "",
+        name: i.name,
+        quantity: String(i.quantity),
+        rate: String(i.rate),
+        discountPercent: String(i.discountPercent || 0),
+        taxPercent: String(i.taxPercent || 0),
+      })),
+    );
+    setDialogOpen(true);
   };
 
   const createMutation = useMutation({
@@ -256,11 +293,12 @@ export default function Quotations() {
       if (!form.customerMobile.trim())
         throw new Error("Customer mobile number is required");
 
-      const res = await apiRequest("POST", "/api/quotations", {
+      const res = await apiRequest(editingId ? "PATCH" : "POST", editingId ? `/api/quotations/${editingId}` : "/api/quotations", {
         ...form,
         customerId: form.customerId || undefined,
         validUntil: form.validUntil || undefined,
         expectedVisitDate: form.expectedVisitDate || undefined,
+        expectedDeliveryDate: form.expectedDeliveryDate || undefined,
         reminderDays: Number(form.reminderDays),
         items: clean,
       });
@@ -271,7 +309,7 @@ export default function Quotations() {
       setDialogOpen(false);
       resetForm();
       toast({
-        title: "Quotation created",
+        title: editingId ? "Quotation updated" : "Quotation created",
         description: `${q.quotationNumber} — ${money(q.grandTotal)}`,
       });
     },
@@ -281,6 +319,15 @@ export default function Quotations() {
         description: error.message || "Failed to create quotation",
         variant: "destructive",
       }),
+  });
+
+  // Closing keeps the quotation on record but takes it off the open list.
+  const closeMutation = useMutation({
+    mutationFn: async (id: string) => (await apiRequest("PATCH", `/api/quotations/${id}`, { status: "closed" })).json(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotations"] });
+      toast({ title: "Quotation closed" });
+    },
   });
 
   const sendMutation = useMutation({
@@ -532,7 +579,22 @@ export default function Quotations() {
                               <FileText className="h-3.5 w-3.5 mr-1" /> PDF
                             </a>
                           </Button>
-                          {!["converted", "expired", "rejected"].includes(
+                          {!["converted", "expired", "rejected", "closed"].includes(q.status) && (
+                            <Button size="sm" variant="outline" onClick={() => openEdit(q)} data-testid={`button-edit-quote-${q._id}`}>
+                              Edit
+                            </Button>
+                          )}
+                          {!["converted", "expired", "rejected", "closed"].includes(q.status) && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => closeMutation.mutate(q._id)}
+                              data-testid={`button-close-quote-${q._id}`}
+                            >
+                              Close
+                            </Button>
+                          )}
+                          {!["converted", "expired", "rejected", "closed"].includes(
                             q.status,
                           ) && (
                             <Button
@@ -585,10 +647,10 @@ export default function Quotations() {
       </Card>
 
       {/* Create quotation */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={(o) => { setDialogOpen(o); if (!o && editingId) resetForm(); }}>
         <DialogContent className="max-w-6xl dialog-scroll">
           <DialogHeader>
-            <DialogTitle>New Quotation</DialogTitle>
+            <DialogTitle>{editingId ? "Edit Quotation" : "New Quotation"}</DialogTitle>
             <DialogDescription>
               Estimate for a customer. Saving this does not create an invoice,
               move stock or count as a sale.
@@ -721,6 +783,15 @@ export default function Quotations() {
                 </p>
               </div>
               <div>
+                <Label>Car delivery date</Label>
+                <Input
+                  type="date"
+                  value={form.expectedDeliveryDate}
+                  onChange={(e) => setForm({ ...form, expectedDeliveryDate: e.target.value })}
+                  data-testid="input-quote-delivery"
+                />
+              </div>
+              <div>
                 <Label>Fallback reminder (days)</Label>
                 <Input
                   type="number"
@@ -736,6 +807,10 @@ export default function Quotations() {
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2" data-testid="quote-stock-pane">
                 <Label>Stock (click to add)</Label>
+                <BarcodeScanInput
+                  onProduct={addStockItem}
+                  placeholder="Scan item barcode to add to the quote"
+                />
                 <div className="relative">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -827,13 +902,27 @@ export default function Quotations() {
                         ).map(([label, key]) => (
                           <div key={key}>
                             <Label className="text-xs">{label}</Label>
-                            <Input
-                              type="number"
-                              min="0"
-                              value={item[key]}
-                              onChange={(e) => patchItem(idx, { [key]: e.target.value })}
-                              data-testid={key === "rate" ? `input-quote-rate-${idx}` : undefined}
-                            />
+                            {key === "taxPercent" ? (
+                              <select
+                                className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+                                value={item[key]}
+                                onChange={(e) => patchItem(idx, { [key]: e.target.value })}
+                              >
+                                {GST_RATES.map((r) => (
+                                  <option key={r} value={r}>
+                                    {r}%
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <Input
+                                type="number"
+                                min="0"
+                                value={item[key]}
+                                onChange={(e) => patchItem(idx, { [key]: e.target.value })}
+                                data-testid={key === "rate" ? `input-quote-rate-${idx}` : undefined}
+                              />
+                            )}
                           </div>
                         ))}
                       </div>
@@ -874,7 +963,7 @@ export default function Quotations() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <Label>Notes</Label>
+                <Label>Narration for customer</Label>
                 <Textarea
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
@@ -901,7 +990,7 @@ export default function Quotations() {
               disabled={createMutation.isPending}
               data-testid="button-save-quotation"
             >
-              {createMutation.isPending ? "Saving..." : "Create Quotation"}
+              {createMutation.isPending ? "Saving..." : editingId ? "Save changes" : "Create Quotation"}
             </Button>
           </DialogFooter>
         </DialogContent>

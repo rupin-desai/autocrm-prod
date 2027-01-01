@@ -133,7 +133,7 @@ export default function AdvancePayments() {
     queryKey: ["/api/dashboard/customer-search", customerSearch],
     enabled: dialogOpen,
     queryFn: async () => {
-      const params = new URLSearchParams({ period: "year", limit: "25" });
+      const params = new URLSearchParams({ all: "1", limit: "25" });
       if (customerSearch.trim()) params.set("search", customerSearch.trim());
       const res = await fetch(`/api/dashboard/customer-search?${params}`, {
         credentials: "include",
@@ -175,6 +175,15 @@ export default function AdvancePayments() {
         description: error.message || "Failed to record advance",
         variant: "destructive",
       }),
+  });
+
+  const startJobMutation = useMutation({
+    mutationFn: async (id: string) => (await apiRequest("POST", `/api/advance-payments/${id}/start-job`, {})).json(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/advance-payments"] });
+      toast({ title: "Job started", description: "The customer is now in Phase I (Inquired)." });
+    },
+    onError: (e: Error) => toast({ title: "Could not start the job", description: e.message, variant: "destructive" }),
   });
 
   const statusMutation = useMutation({
@@ -414,7 +423,18 @@ export default function AdvancePayments() {
                             {a.status}
                           </Badge>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="space-y-1">
+                          {a.status === "pending" && canUpdate && !a.serviceVisitId && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => startJobMutation.mutate(a._id)}
+                              data-testid={`button-start-job-${a._id}`}
+                            >
+                              Start job (Phase I)
+                            </Button>
+                          )}
+                          {a.serviceVisitId && <div className="text-xs text-muted-foreground">Job started</div>}
                           {a.status === "pending" && canUpdate && (
                             <Select
                               onValueChange={(status) =>
@@ -598,18 +618,19 @@ export default function AdvancePayments() {
                 </Select>
               </div>
               <div>
-                <Label>Account (optional)</Label>
-                <Input
-                  list="advance-accounts"
+                <Label>Received in (Finance ledger)</Label>
+                <select
                   value={form.account}
                   onChange={(e) => setForm({ ...form, account: e.target.value })}
-                  placeholder="Which account it landed in"
-                />
-                <datalist id="advance-accounts">
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="">Select bank or cash ledger</option>
                   {paymentAccounts.map((a) => (
-                    <option key={a._id} value={a.name} />
+                    <option key={a._id} value={a.name}>
+                      {a.name}
+                    </option>
                   ))}
-                </datalist>
+                </select>
               </div>
               <div>
                 <Label>Date received</Label>

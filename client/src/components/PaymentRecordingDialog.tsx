@@ -50,6 +50,7 @@ const paymentEntrySchema = z.object({
   paymentMode: z.enum(["UPI", "Cash", "Card", "Net Banking", "Cheque"]),
   transactionId: z.string().optional(),
   accountNumber: z.string().optional(),
+  transactionType: z.string().optional(),
 });
 
 const paymentFormSchema = z
@@ -64,6 +65,14 @@ const paymentFormSchema = z
     },
     {
       message: "Total payment amount must be greater than 0",
+      path: ["payments"],
+    },
+  )
+  .refine(
+    (data) =>
+      data.payments.every((p) => p.paymentMode === "Cash" || p.accountNumber),
+    {
+      message: "Choose the bank account ledger the money came into",
       path: ["payments"],
     },
   );
@@ -106,7 +115,9 @@ export function PaymentRecordingDialog({
 }: PaymentRecordingDialogProps) {
   const { toast } = useToast();
   const [showRazorpay, setShowRazorpay] = useState(false);
-  const { data: accounts = [] } = useQuery<{ _id: string; name: string }[]>({
+  const { data: accounts = [] } = useQuery<
+    { _id: string; name: string; type: string }[]
+  >({
     queryKey: ["/api/payment-accounts"],
     enabled: open,
   });
@@ -403,24 +414,77 @@ export function PaymentRecordingDialog({
                           />
                         )}
 
-                        {payment.paymentMode !== "Cash" && (
+                        <FormField
+                          control={form.control}
+                          name={`payments.${index}.accountNumber`}
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                {payment.paymentMode === "Cash"
+                                  ? "Cash ledger"
+                                  : "Received in bank account (Finance ledger)"}
+                              </FormLabel>
+                              <Select
+                                value={field.value || ""}
+                                onValueChange={field.onChange}
+                              >
+                                <FormControl>
+                                  <SelectTrigger
+                                    data-testid={`input-account-number-${index}`}
+                                  >
+                                    <SelectValue placeholder="Select the ledger the money came into" />
+                                  </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                  {accounts
+                                    .filter((a: any) =>
+                                      payment.paymentMode === "Cash"
+                                        ? a.type === "cash"
+                                        : a.type !== "cash",
+                                    )
+                                    .map((a) => (
+                                      <SelectItem key={a._id} value={a.name}>
+                                        {a.name}
+                                      </SelectItem>
+                                    ))}
+                                </SelectContent>
+                              </Select>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+
+                        {(payment.paymentMode === "UPI" ||
+                          payment.paymentMode === "Net Banking") && (
                           <FormField
                             control={form.control}
-                            name={`payments.${index}.accountNumber`}
+                            name={`payments.${index}.transactionType`}
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Received in account</FormLabel>
+                                <FormLabel>Transaction type</FormLabel>
                                 <FormControl>
                                   <Input
                                     {...field}
-                                    list="payment-accounts"
-                                    placeholder="Pick or type the account the money came into"
-                                    data-testid={`input-account-number-${index}`}
+                                    value={field.value || ""}
+                                    list={`txn-types-${payment.paymentMode === "UPI" ? "upi" : "bank"}`}
+                                    placeholder={
+                                      payment.paymentMode === "UPI"
+                                        ? "Google Pay / Paytm / PhonePe"
+                                        : "NEFT / RTGS / IMPS or write your own"
+                                    }
+                                    data-testid={`input-transaction-type-${index}`}
                                   />
                                 </FormControl>
-                                <datalist id="payment-accounts">
-                                  {accounts.map((a) => (
-                                    <option key={a._id} value={a.name} />
+                                <datalist id="txn-types-upi">
+                                  {["Google Pay", "Paytm", "PhonePe"].map(
+                                    (t) => (
+                                      <option key={t} value={t} />
+                                    ),
+                                  )}
+                                </datalist>
+                                <datalist id="txn-types-bank">
+                                  {["NEFT", "RTGS", "IMPS"].map((t) => (
+                                    <option key={t} value={t} />
                                   ))}
                                 </datalist>
                                 <FormMessage />

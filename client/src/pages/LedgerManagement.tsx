@@ -22,13 +22,18 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { GST_RATES } from "@shared/gstRates";
 
 const blank = {
   groupId: "",
-  code: "",
+  alias: "",
   name: "",
   ledgerType: "general",
   description: "",
+  showInRegistration: false,
+  gstApplicable: false,
+  gstRate: 0,
+  hsn: "",
   openingBalancePaise: 0,
   openingBalanceType: "none",
   customerId: "",
@@ -212,9 +217,11 @@ export default function LedgerManagement() {
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {ledger.code}
-                        </span>
+                        {ledger.alias && (
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {ledger.alias}
+                          </span>
+                        )}
                         <p className="truncate font-medium">{ledger.name}</p>
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -283,11 +290,16 @@ export default function LedgerManagement() {
             >
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label>Code *</Label>
+                  <Label>Alias (letters and numbers, optional)</Label>
                   <Input
-                    value={form.code}
-                    onChange={(e) => setForm({ ...form, code: e.target.value })}
-                    required
+                    value={form.alias}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        alias: e.target.value.replace(/[^A-Za-z0-9]/g, ""),
+                      })
+                    }
+                    placeholder="e.g. FIT01"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -341,6 +353,48 @@ export default function LedgerManagement() {
                   </SelectContent>
                 </Select>
               </div>
+              {form.ledgerType === "general" && (
+                <div className="space-y-2 rounded-md border p-3">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={!!form.showInRegistration}
+                      onChange={(e) => setForm({ ...form, showInRegistration: e.target.checked })}
+                    />
+                    Show in Register Customer (service charge, e.g. Android fitting)
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={!!form.gstApplicable}
+                      onChange={(e) => setForm({ ...form, gstApplicable: e.target.checked })}
+                    />
+                    GST applicable on this ledger
+                  </label>
+                  {form.gstApplicable && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label>GST rate %</Label>
+                        <select
+                          className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                          value={String(form.gstRate)}
+                          onChange={(e) => setForm({ ...form, gstRate: Number(e.target.value) })}
+                        >
+                          {GST_RATES.map((r) => (
+                            <option key={r} value={r}>
+                              {r}%
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <Label>HSN / SAC</Label>
+                        <Input value={form.hsn} onChange={(e) => setForm({ ...form, hsn: e.target.value })} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {form.ledgerType === "bank" && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
@@ -372,7 +426,10 @@ export default function LedgerManagement() {
                       maxLength={15}
                       value={form.gstin}
                       onChange={(e) =>
-                        setForm({ ...form, gstin: e.target.value.toUpperCase() })
+                        setForm({
+                          ...form,
+                          gstin: e.target.value.toUpperCase(),
+                        })
                       }
                     />
                   </div>

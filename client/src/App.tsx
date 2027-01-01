@@ -15,6 +15,8 @@ import Inventory from "@/pages/Inventory";
 import BarcodeInventory from "@/pages/BarcodeInventory";
 import BarcodePrinting from "@/pages/BarcodePrinting";
 import Expenses from "@/pages/Expenses";
+import UpiAccounts from "@/pages/UpiAccounts";
+import StockQuery from "@/pages/StockQuery";
 import ServiceVisits from "@/pages/ServiceVisits";
 import Orders from "@/pages/Orders";
 import Employees from "@/pages/Employees";
@@ -83,6 +85,8 @@ const ROUTE_PERMISSIONS: Record<
   "/barcode-inventory": { resource: "inventory", action: "read" },
   "/barcode-printing": { resource: "inventory", action: "read" },
   "/expenses": { resource: "expenses", action: "read" },
+  "/accounting/upi": { resource: "expenses", action: "read" },
+  "/accounting/stock-query": { resource: "inventory", action: "read" },
   "/orders": { resource: "orders", action: "read" },
   "/employees": { resource: "employees", action: "read" },
   "/attendance": { resource: "attendance", action: "read" },
@@ -290,6 +294,12 @@ function Router() {
       </Route>
       <Route path="/accounting">
         {() => <FinanceRoute component={FinanceSectionLanding} />}
+      </Route>
+      <Route path="/accounting/stock-query">
+        {() => <FinanceRoute component={StockQuery} />}
+      </Route>
+      <Route path="/accounting/upi">
+        {() => <FinanceRoute component={UpiAccounts} />}
       </Route>
       <Route path="/accounting/companies">
         {() => <FinanceRoute component={AccountingCompanies} />}

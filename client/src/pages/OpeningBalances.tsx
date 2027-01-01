@@ -75,7 +75,7 @@ export default function OpeningBalances() {
   const filtered = useMemo(
     () =>
       (data?.items || []).filter((ledger: any) =>
-        `${ledger.code} ${ledger.name}`
+        `${ledger.alias || ""} ${ledger.name}`
           .toLowerCase()
           .includes(search.toLowerCase()),
       ),
@@ -174,7 +174,7 @@ export default function OpeningBalances() {
                   >
                     <div>
                       <p className="font-medium">
-                        {ledger.code} — {ledger.name}
+                        {ledger.alias ? `${ledger.alias} — ` : ""}{ledger.name}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {ledger.groupId?.name || "Group"}

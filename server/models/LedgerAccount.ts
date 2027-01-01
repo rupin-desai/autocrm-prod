@@ -15,6 +15,8 @@ const ledgerAccountSchema = new mongoose.Schema(
       index: true,
     },
     code: { type: String, required: true, trim: true, uppercase: true },
+    // Optional short letters+numbers handle owners search ledgers by; unique per company when set.
+    alias: { type: String, trim: true, uppercase: true, default: "" },
     name: { type: String, required: true, trim: true },
     ledgerType: {
       type: String,
@@ -22,6 +24,12 @@ const ledgerAccountSchema = new mongoose.Schema(
       default: "general",
     },
     description: { type: String, default: "" },
+    // Service ledgers (e.g. "Android fitting charges") are offered in Register Customer.
+    showInRegistration: { type: Boolean, default: false },
+    // GST applicable on this ledger: rate and HSN/SAC for bills raised on it.
+    gstApplicable: { type: Boolean, default: false },
+    gstRate: { type: Number, default: 0, min: 0, max: 100 },
+    hsn: { type: String, trim: true, default: "" },
     openingBalancePaise: { type: Number, min: 0, default: 0 },
     openingBalanceType: {
       type: String,
@@ -49,6 +57,10 @@ const ledgerAccountSchema = new mongoose.Schema(
 );
 
 ledgerAccountSchema.index({ companyId: 1, code: 1 }, { unique: true });
+ledgerAccountSchema.index(
+  { companyId: 1, alias: 1 },
+  { unique: true, partialFilterExpression: { alias: { $gt: "" } } },
+);
 ledgerAccountSchema.index({ companyId: 1, groupId: 1, status: 1 });
 ledgerAccountSchema.index({ companyId: 1, ledgerType: 1, status: 1 });
 ledgerAccountSchema.index({ companyId: 1, customerId: 1 }, { sparse: true });

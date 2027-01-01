@@ -27,7 +27,7 @@ export const reportQuerySchema = z
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     includeZero: z.coerce.boolean().default(false),
-    format: z.enum(["json", "csv"]).default("json"),
+    format: z.enum(["json", "csv", "pdf"]).default("json"),
   })
   .passthrough();
 const day = (value?: string, fallback?: Date) => {
@@ -44,7 +44,11 @@ async function context(query: any) {
   if (query.ledgerAccountId) filter._id = query.ledgerAccountId;
   if (query.ledgerType) filter.ledgerType = query.ledgerType;
   const ledgers: any[] = await LedgerAccount.find(filter)
-    .populate("groupId", "name code rootCategory normalBalance")
+    .populate({
+      path: "groupId",
+      select: "name code rootCategory normalBalance parentGroupId",
+      populate: { path: "parentGroupId", select: "name" },
+    })
     .lean();
   const fy: any = await FinancialYear.findOne({
     _id: query.financialYearId,
@@ -124,6 +128,7 @@ export async function trialBalance(query: any) {
       return {
         ledgerAccountId: ledger._id,
         code: ledger.code,
+        alias: ledger.alias || "",
         name: ledger.name,
         group: ledger.groupId,
         openingDebitPaise: open.debit,
@@ -193,9 +198,17 @@ export async function generalLedger(query: any) {
           });
         }
   }
+  // One ledger picked (party-wise ledger): give its opening and closing balance too.
+  const one = query.ledgerAccountId ? ledgers[0] : null;
+  const openingPaise = one
+    ? (opening.get(id(one._id))?.debit || 0) - (opening.get(id(one._id))?.credit || 0)
+    : undefined;
   return {
     rows: rows.slice((query.page - 1) * query.limit, query.page * query.limit),
     total: rows.length,
+    ledgerName: one?.name,
+    openingPaise,
+    closingPaise: one ? rows.length ? rows[rows.length - 1].runningBalancePaise : openingPaise : undefined,
   };
 }
 export async function dayBook(query: any) {
@@ -262,9 +275,32 @@ export async function balanceSheet(query: any) {
         sum + row.closingCreditPaise - row.closingDebitPaise,
       0,
     ) + profit.netProfitPaise;
+  // Sections for display: ledgers grouped under their top group (Current Assets, Fixed Assets...).
+  const sections = (rows: any[], sign: 1 | -1) => {
+    const bySection = new Map<string, { name: string; rows: any[]; totalPaise: number }>();
+    for (const row of rows) {
+      const amountPaise = sign * (row.closingDebitPaise - row.closingCreditPaise);
+      if (!amountPaise) continue;
+      const name = row.group?.parentGroupId?.name || row.group?.name || "Other";
+      const section = bySection.get(name) || { name, rows: [] as any[], totalPaise: 0 };
+      section.rows.push({ name: row.name, groupName: row.group?.name, amountPaise });
+      section.totalPaise += amountPaise;
+      bySection.set(name, section);
+    }
+    return Array.from(bySection.values());
+  };
+  const liabilitySections = sections(liabilities, -1);
+  if (profit.netProfitPaise)
+    liabilitySections.push({
+      name: "Profit & Loss",
+      rows: [{ name: "Current period profit", groupName: "Profit & Loss", amountPaise: profit.netProfitPaise }],
+      totalPaise: profit.netProfitPaise,
+    });
   return {
     assets,
     liabilities,
+    assetSections: sections(assets, 1),
+    liabilitySections,
     currentProfitPaise: profit.netProfitPaise,
     assetTotalPaise: assetTotal,
     liabilitiesAndEquityPaise: liabilityTotal,
@@ -340,5 +376,49 @@ export async function gstSummary(query: any) {
       .map((ledger: any) => ({ ledgerId: ledger._id, name: ledger.name })),
     limitation:
       "GST amounts are not recalculated or inferred. Explicit verified tax classification is required.",
+  };
+}
+
+// Registers: the same vouchers listed by kind, named the way the shop owner thinks of them.
+const REGISTER_LABELS: Record<string, string> = {
+  sales: "Sales Voucher",
+  purchase: "Purchase Voucher",
+  receipts: "Receipt Voucher",
+  payments: "Payment Voucher",
+  contra: "Contra Voucher",
+  journal: "Journal Voucher",
+  "debit-note": "Debit Note Voucher",
+  "credit-note": "Credit Note Voucher",
+  reversal: "Reversal",
+};
+function registerKind(voucher: any) {
+  const src = voucher.sourceType;
+  if (src === "invoice") return "sales";
+  if (["purchase_bill", "purchase_receipt"].includes(src)) return "purchase";
+  if (src === "sales_return") return "credit-note";
+  if (src === "purchase_return") return "debit-note";
+  return { receipt: "receipts", payment: "payments", contra: "contra", reversal: "reversal" }[voucher.voucherType as string] || "journal";
+}
+export async function voucherRegister(query: any) {
+  const { fy } = await context(query);
+  const from = day(query.fromDate, fy.startDate)!;
+  const to = day(query.toDate, new Date())!;
+  const kind = String(query.register || "all");
+  const vouchers: any[] = await postedVouchers(query, from, to);
+  const rows = vouchers
+    .filter((v) => kind === "all" || registerKind(v) === kind)
+    .map((v) => ({
+      voucherId: v._id,
+      date: v.voucherDate,
+      voucherNumber: `${v.voucherNumber || ""} · ${REGISTER_LABELS[registerKind(v)]}`,
+      ledgerName: v.narration,
+      referenceNumber: v.referenceNumber,
+      totalDebitPaise: v.totalDebitPaise,
+      totalCreditPaise: v.totalCreditPaise,
+    }));
+  return {
+    rows: rows.slice((query.page - 1) * query.limit, query.page * query.limit),
+    total: rows.length,
+    totalPaise: rows.reduce((n, r) => n + r.totalDebitPaise, 0),
   };
 }

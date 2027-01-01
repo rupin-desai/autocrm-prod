@@ -75,13 +75,14 @@ export default function Expenses() {
             </div>
             <div>
               <Label>Paid from</Label>
-              <Input name="account" list="expense-accounts" placeholder="Cash / account" />
-              <datalist id="expense-accounts">
-                <option value="Cash" />
+              <select name="account" className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
+                {accounts.length === 0 && <option value="">Cash</option>}
                 {accounts.map((a) => (
-                  <option key={a._id} value={a.name} />
+                  <option key={a._id} value={a.name}>
+                    {a.name}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
             <div>
               <Label>Note</Label>

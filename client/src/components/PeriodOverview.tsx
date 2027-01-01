@@ -22,7 +22,7 @@ import {
   type PeriodValue,
 } from "@/components/PeriodFilter";
 import { EmptyState } from "@/components/PageShell";
-import { MoneyBook } from "@/components/MoneyBook";
+import { MoneyBook, useMoney } from "@/components/MoneyBook";
 import { cn } from "@/lib/utils";
 import {
   ArrowDownRight,
@@ -99,76 +99,34 @@ export function PeriodOverview() {
     refetchInterval: 30_000,
   });
 
-  const change = data?.comparison?.change;
-
-  // Which account the money landed in, so staff can verify it.
-  const accountsText = (mode: string) => {
-    const rows = (data?.collection?.byAccount || []).filter((r: any) => r.mode === mode);
-    return rows.length
-      ? rows.map((r: any) => `${r.account}: ${money(r.amount)}`).join(", ")
-      : "collected";
-  };
-
-  const cards = [
-    {
-      title: "Sales",
-      value: money(data?.sales?.billed || 0),
-      sub: `${data?.sales?.invoiceCount || 0} invoice(s)`,
-      icon: IndianRupee,
-      delta: change?.billed,
-      chip: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
-    },
-    {
-      title: "UPI",
-      value: money(data?.collection?.upi || 0),
-      sub: accountsText("UPI"),
-      icon: Smartphone,
-      chip: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
-    },
-    {
-      title: "Cash",
-      value: money(data?.collection?.cash || 0),
-      sub: "collected",
-      icon: Banknote,
-      chip: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-    },
-    {
-      title: "Card",
-      value: money(data?.collection?.card || 0),
-      sub: accountsText("Card"),
-      icon: CreditCard,
-      chip: "bg-orange-500/10 text-orange-600 dark:text-orange-400",
-    },
-    {
-      title: "Expenses",
-      value: money(data?.expenses?.amount || 0),
-      sub: `${data?.expenses?.count || 0} bill(s) + running costs`,
-      icon: ShoppingCart,
-      chip: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
-    },
-    {
-      title: "Net (collected - expenses)",
-      value: money((data?.collection?.total || 0) - (data?.expenses?.amount || 0)),
-      sub: "all payment modes",
-      icon: Scale,
-      chip: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
-    },
-    {
-      title: "Pending",
-      value: money(data?.pending?.amount || 0),
-      sub: `${data?.pending?.invoiceCount || 0} unpaid invoice(s)`,
-      icon: Wallet,
-      chip: "bg-red-500/10 text-red-600 dark:text-red-400",
-    },
-    {
-      title: "Total Customers",
-      value: String(data?.customers?.total ?? 0),
-      sub: `${data?.customers?.added ?? 0} added in period`,
-      icon: Users,
-      delta: change?.customersAdded,
-      chip: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400",
-    },
-  ];
+  // The overview is worked out by the server from sales, bank receipts, unpaid bills and expenses.
+  const { data: book, isLoading: bookLoading } = useMoney(qs);
+  const ov = book?.overview;
+  const row = (
+    label: string,
+    value: number,
+    opts: {
+      bold?: boolean;
+      sub?: boolean;
+      testid?: string;
+      onClick?: () => void;
+    } = {},
+  ) => (
+    <div
+      key={label}
+      onClick={opts.onClick}
+      data-testid={opts.testid}
+      className={cn(
+        "flex items-center justify-between gap-4 border-b border-border/50 py-2 last:border-0",
+        opts.sub && "pl-4 text-sm",
+        opts.bold && "text-lg font-semibold",
+        opts.onClick && "cursor-pointer hover:text-primary",
+      )}
+    >
+      <span className={cn(!opts.bold && "text-muted-foreground")}>{label}</span>
+      <span className="tabular-nums">{money(value)}</span>
+    </div>
+  );
 
   const series = useMemo(() => {
     const added = analytics?.series?.added || [];
@@ -196,13 +154,6 @@ export function PeriodOverview() {
             <CardTitle className="text-lg">Business Overview</CardTitle>
             <p className="text-sm text-muted-foreground mt-0.5">
               {data?.range?.label || "Loading..."}
-              {data?.collection?.total > 0 && (
-                <>
-                  {" "}
-                  · {money(data.collection.total)} collected across{" "}
-                  {data.collection.paymentCount} payment(s)
-                </>
-              )}
             </p>
           </div>
           <PeriodFilter value={period} onChange={setPeriod} />
@@ -210,45 +161,42 @@ export function PeriodOverview() {
       </CardHeader>
 
       <CardContent className="space-y-6">
-        {isLoading ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {[...Array(8)].map((_, i) => (
-              <Skeleton key={i} className="h-[104px] w-full rounded-lg" />
-            ))}
+        {isLoading || bookLoading ? (
+          <Skeleton className="h-[220px] w-full rounded-lg" />
+        ) : ov ? (
+          <div
+            className="max-w-xl rounded-lg border p-4"
+            data-testid="business-overview"
+          >
+            {row("Total Sales", ov.totalSales, {
+              bold: true,
+              testid: "overview-sales",
+            })}
+            {ov.banks.length === 0 && (
+              <div className="py-2 pl-4 text-sm text-muted-foreground">
+                No bank receipts in this period
+              </div>
+            )}
+            {ov.banks.map((b: any) => row(b.name, b.amount, { sub: true }))}
+            {row("Pending (unpaid bills)", ov.pending, {
+              testid: "overview-pending",
+              onClick: () => setLocation("/invoices"),
+            })}
+            {row("Expenses", ov.expenses, {
+              testid: "overview-expenses",
+              onClick: () => setLocation("/expenses"),
+            })}
+            <div className="mt-2 rounded-md bg-muted/50 px-3">
+              {row("Cash (sales − banks − pending − expenses)", ov.cash, {
+                bold: true,
+                testid: "overview-cash",
+              })}
+            </div>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {cards.map((c) => (
-              <div
-                key={c.title}
-                className="group min-h-[108px] rounded-lg border border-border bg-card p-4 transition-all duration-200 hover:border-primary/30 hover:shadow-sm"
-                data-testid={`card-period-${c.title.toLowerCase().replace(/\s/g, "-")}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="min-h-[2rem] text-[11px] font-medium uppercase leading-4 tracking-wide text-muted-foreground">
-                    {c.title}
-                  </span>
-                  <span
-                    className={cn(
-                      "rounded-md p-1.5 transition-transform duration-200 group-hover:scale-105",
-                      c.chip,
-                    )}
-                  >
-                    <c.icon className="h-3.5 w-3.5" />
-                  </span>
-                </div>
-                <div className="mt-2 text-xl font-semibold tabular-nums tracking-tight">
-                  {c.value}
-                </div>
-                <div className="mt-0.5 flex items-center gap-2">
-                  <span className="truncate text-xs text-muted-foreground">
-                    {c.sub}
-                  </span>
-                  <Delta value={c.delta} />
-                </div>
-              </div>
-            ))}
-          </div>
+          <p className="text-sm text-muted-foreground">
+            The business overview is shown to the Admin, Manager and Cashier.
+          </p>
         )}
 
         <MoneyBook qs={qs} />

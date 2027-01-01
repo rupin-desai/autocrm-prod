@@ -15,6 +15,15 @@ const registrationVehicleSchema = new mongoose.Schema(
     isNewVehicle: { type: Boolean, default: false },
     chassisNumber: { type: String, default: null },
     fittingCharge: { type: Number, default: 0, min: 0 },
+    // Services (ledger heads) picked at registration, each with its own price for this customer.
+    // fittingCharge is their sum.
+    services: [
+      {
+        name: { type: String, required: true, trim: true },
+        charge: { type: Number, default: 0, min: 0 },
+        _id: false,
+      },
+    ],
     selectedParts: {
       type: [
         {

@@ -1,3 +1,5 @@
+import { openWarrantyCard } from "@/lib/warrantyCard";
+import { VehicleServicesPicker } from "@/components/VehicleServicesPicker";
 import { useMemo, useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
@@ -142,6 +144,7 @@ interface Vehicle {
   isNewVehicle: boolean;
   chassisNumber?: string | null;
   fittingCharge?: number;
+  services?: { name: string; charge: number }[];
   selectedParts: Array<{ partId: string; quantity: number }>;
   warrantyCard?: string | null;
   warrantyCards?: Array<{
@@ -202,7 +205,7 @@ const vehicleManageSchema = z
     vehiclePhoto: z.string().optional(),
     isNewVehicle: z.string().min(1, "Please select vehicle condition"),
     chassisNumber: z.string().optional(),
-    fittingCharge: z.coerce.number().min(0).default(0),
+    services: z.array(z.object({ name: z.string(), charge: z.coerce.number().min(0) })).default([]),
     selectedParts: z.array(selectedPartSchema).default([]),
     warrantyCards: z.array(warrantyCardSchema).default([]),
   })
@@ -250,7 +253,7 @@ const emptyVehicleValues: VehicleManageFormData = {
   vehiclePhoto: "",
   isNewVehicle: "",
   chassisNumber: "",
-  fittingCharge: 0,
+  services: [],
   selectedParts: [],
   warrantyCards: [],
 };
@@ -425,15 +428,32 @@ function CustomerVehicleCard({
                 <p className="font-medium">
                   {vehicle.warrantyCards?.length || 0} uploaded
                 </p>
+                {(vehicle.warrantyCards || []).map((wc: any) => (
+                  <div key={wc.partId} className="mt-1 flex items-center gap-2 text-xs">
+                    <span className="truncate">{wc.partName}</span>
+                    <button type="button" className="text-primary hover:underline" onClick={() => openWarrantyCard(wc.fileData)}>
+                      View
+                    </button>
+                    <button type="button" className="text-primary hover:underline" onClick={() => openWarrantyCard(wc.fileData, true)}>
+                      Print
+                    </button>
+                  </div>
+                ))}
               </div>
-              {canSeeMoney && Number(vehicle.fittingCharge || 0) > 0 && (
+              {canSeeMoney && !vehicle.services?.length && Number(vehicle.fittingCharge || 0) > 0 && (
                 <div>
-                  <span className="text-muted-foreground">
-                    Fitting / Labour:
-                  </span>
-                  <p className="font-medium">
-                    ₹{Number(vehicle.fittingCharge).toLocaleString("en-IN")}
-                  </p>
+                  <span className="text-muted-foreground">Fitting / Labour:</span>
+                  <p className="font-medium">₹{Number(vehicle.fittingCharge).toLocaleString("en-IN")}</p>
+                </div>
+              )}
+              {canSeeMoney && (vehicle.services?.length || 0) > 0 && (
+                <div className="col-span-2">
+                  <span className="text-muted-foreground">Ledger / Services:</span>
+                  {vehicle.services!.map((x) => (
+                    <p key={x.name} className="font-medium">
+                      {x.name} — ₹{Number(x.charge).toLocaleString("en-IN")}
+                    </p>
+                  ))}
                 </div>
               )}
             </div>
@@ -985,6 +1005,7 @@ export default function CustomerRegistrationDashboard() {
         vehiclePhoto: vehicle.vehiclePhoto || "",
         isNewVehicle: vehicle.isNewVehicle ? "true" : "false",
         chassisNumber: vehicle.chassisNumber || "",
+        services: vehicle.services || [],
         selectedParts: vehicle.selectedParts || [],
         warrantyCards: vehicle.warrantyCards || [],
       });
@@ -1134,18 +1155,7 @@ export default function CustomerRegistrationDashboard() {
     );
   };
 
-  const openDataFile = (fileData: string) => {
-    const byteString = atob(fileData.split(",")[1]);
-    const mimeString = fileData.split(",")[0].split(":")[1].split(";")[0];
-    const ab = new ArrayBuffer(byteString.length);
-    const ia = new Uint8Array(ab);
-    for (let i = 0; i < byteString.length; i++)
-      ia[i] = byteString.charCodeAt(i);
-    const blob = new Blob([ab], { type: mimeString });
-    const blobUrl = URL.createObjectURL(blob);
-    window.open(blobUrl, "_blank");
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
-  };
+  const openDataFile = (fileData: string) => openWarrantyCard(fileData);
 
   // Update form when editing customer or vehicles change
   useEffect(() => {
@@ -1252,7 +1262,7 @@ export default function CustomerRegistrationDashboard() {
         isNewVehicle: data.isNewVehicle === "true",
         chassisNumber:
           data.isNewVehicle === "true" ? data.chassisNumber : undefined,
-        fittingCharge: data.fittingCharge || 0,
+        services: data.services || [],
         selectedParts: data.selectedParts || [],
         warrantyCards: data.warrantyCards || [],
       };
@@ -3015,26 +3025,13 @@ export default function CustomerRegistrationDashboard() {
               />
 
               {canSeeMoney && (
-                <FormField
-                  control={vehicleForm.control}
-                  name="fittingCharge"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Custom Fitting / Labour Charge</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          placeholder="0"
-                          data-testid="input-manage-fitting-charge"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                <FormItem>
+                  <FormLabel>Ledger / Services (custom price per customer)</FormLabel>
+                  <VehicleServicesPicker
+                    value={vehicleForm.watch("services")}
+                    onChange={(rows) => vehicleForm.setValue("services", rows)}
+                  />
+                </FormItem>
               )}
 
               {vehicleSelectedModel &&
@@ -3265,6 +3262,16 @@ export default function CustomerRegistrationDashboard() {
                                               }
                                             >
                                               View
+                                            </Button>
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() =>
+                                                openWarrantyCard(warrantyCard.fileData, true)
+                                              }
+                                            >
+                                              Print
                                             </Button>
                                             <Button
                                               type="button"

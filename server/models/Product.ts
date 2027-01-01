@@ -32,6 +32,10 @@ const productSchema = new mongoose.Schema(
     hsnNumber: { type: String },
     // GST % included in the selling price (prices are GST-inclusive). Labour/services are 0.
     gstRate: { type: Number, default: 18, min: 0, max: 100 },
+    // What we pay the supplier, without GST. Shown in stock; hidden from sales roles.
+    purchaseRate: { type: Number, default: 0, min: 0 },
+    // Godown / shelf where the item is kept.
+    godown: { type: String, trim: true, default: "" },
     barcode: { type: String },
     barcodeImage: { type: String },
     category: { type: String, required: true },

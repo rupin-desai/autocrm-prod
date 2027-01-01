@@ -213,7 +213,7 @@ export default function AccountingVouchers() {
                   <option value="">Select ledger</option>
                   {(ledgers?.items || ledgers || []).map((l: any) => (
                     <option key={l._id} value={l._id}>
-                      {l.code} — {l.name}
+                      {l.alias ? `${l.alias} — ` : ""}{l.name}
                     </option>
                   ))}
                 </select>
@@ -356,6 +356,25 @@ export default function AccountingVouchers() {
                           Cancel
                         </Button>
                       )}
+                    {["draft", "cancelled"].includes(v.status) && user?.role === "Admin" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive"
+                        onClick={async () => {
+                          if (!window.confirm("Delete this voucher permanently?")) return;
+                          try {
+                            await apiRequest("DELETE", `/api/accounting/vouchers/${v._id}`);
+                            queryClient.invalidateQueries({ queryKey: ["/api/accounting/vouchers"] });
+                            toast({ title: "Voucher deleted" });
+                          } catch (e: any) {
+                            toast({ title: "Not deleted", description: e.message, variant: "destructive" });
+                          }
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    )}
                     {v.status === "posted" &&
                       user?.permissions?.accounting?.includes("reverse") && (
                         <Button
@@ -416,7 +435,7 @@ export default function AccountingVouchers() {
                   key={line._id}
                 >
                   <span>
-                    {line.ledgerAccountId?.code} — {line.ledgerAccountId?.name}
+                    {line.ledgerAccountId?.alias ? `${line.ledgerAccountId.alias} — ` : ""}{line.ledgerAccountId?.name}
                   </span>
                   <span>Dr ₹{rupees(line.debitPaise)}</span>
                   <span>Cr ₹{rupees(line.creditPaise)}</span>

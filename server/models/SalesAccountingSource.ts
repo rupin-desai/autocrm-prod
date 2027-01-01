@@ -18,6 +18,8 @@ const schema = new mongoose.Schema(
         "invoice_payment",
         "customer_advance",
         "advance_allocation",
+        "expense",
+        "money_receipt",
       ],
       required: true,
     },

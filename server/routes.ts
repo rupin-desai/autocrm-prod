@@ -130,10 +130,51 @@ function normalizeRequiredText(value: any): string {
   return String(value ?? "").trim();
 }
 
+// Purchase rate is cost: only these roles may see it.
+const PURCHASE_RATE_ROLES = ["Admin", "Manager", "Inventory Manager"];
+function hidePurchaseRate(req: any, res: any, next: any) {
+  if (PURCHASE_RATE_ROLES.includes(req.session?.userRole)) return next();
+  const send = res.json.bind(res);
+  const strip = (b: any): any => {
+    if (Array.isArray(b)) return b.map(strip);
+    if (!b || typeof b !== "object") return b;
+    const o = typeof b.toObject === "function" ? b.toObject() : { ...b };
+    delete o.purchaseRate;
+    return o;
+  };
+  res.json = (body: any) => send(strip(body));
+  next();
+}
+
 function canSeeMoney(req: any): boolean {
   return ["Admin", "Sales Executive", "Cashier"].includes(
     req?.session?.userRole || req?.user?.role || "",
   );
+}
+
+// Names of the parts picked at registration, for visits that have no parts list yet.
+async function plannedPartNames(visits: any[]) {
+  const out = new Map<string, string[]>();
+  if (!visits.length) return out;
+  const customerIds = visits.map((v) => String(v.customerId?._id || v.customerId));
+  const vehicles: any[] = await RegistrationVehicle.find({ customerId: { $in: customerIds } })
+    .select("customerId vehicleId vehicleNumber selectedParts")
+    .lean();
+  const perVisit = visits.map((v) => {
+    const cid = String(v.customerId?._id || v.customerId);
+    const vehicle = vehicles.find(
+      (x) => x.customerId === cid && (x.vehicleId === v.vehicleReg || x.vehicleNumber === v.vehicleReg),
+    );
+    return [String(v._id), normalizeSelectedParts(vehicle?.selectedParts)] as const;
+  });
+  const ids = Array.from(new Set(perVisit.flatMap(([, parts]) => parts.map((p) => p.partId)))).filter((id) =>
+    /^[0-9a-f]{24}$/i.test(id),
+  );
+  const products: any[] = await Product.find({ _id: { $in: ids } }).select("productName").lean();
+  const names = new Map(products.map((p) => [String(p._id), p.productName as string]));
+  for (const [visitId, parts] of perVisit)
+    out.set(visitId, parts.map((p) => names.get(p.partId)).filter(Boolean) as string[]);
+  return out;
 }
 
 function sanitizeWorkerServiceVisit(value: any): any {
@@ -1535,6 +1576,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get(
     "/api/products",
     requireAuth,
+    hidePurchaseRate,
     requirePermission("products", "read"),
     async (req, res) => {
       try {
@@ -2546,9 +2588,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
           .populate("partsUsed.productId")
           .populate("invoiceId", "invoiceNumber status")
           .sort({ createdAt: -1 });
-        res.json(
-          canSeeMoney(req) ? visits : visits.map(sanitizeWorkerServiceVisit),
+        // Phase I cards show what the customer picked at registration.
+        const planned = await plannedPartNames(
+          visits.filter((v: any) => v.status === "inquired" && !v.partsUsed?.length),
         );
+        const rows = visits.map((v: any) => ({
+          ...v.toObject(),
+          plannedParts: planned.get(String(v._id)) || [],
+        }));
+        res.json(canSeeMoney(req) ? rows : rows.map(sanitizeWorkerServiceVisit));
       } catch (error) {
         res.status(500).json({ error: "Failed to fetch service visits" });
       }
@@ -3794,6 +3842,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get(
     "/api/products/barcode/:barcode",
     requireAuth,
+    hidePurchaseRate,
     requirePermission("products", "read"),
     async (req, res) => {
       try {
@@ -6417,11 +6466,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const validatedData = insertVehicleSchema.parse(req.body);
 
-      if (!canSeeMoney(req) && Number(validatedData.fittingCharge || 0) > 0) {
+      if (
+        !canSeeMoney(req) &&
+        (Number(validatedData.fittingCharge || 0) > 0 || validatedData.services.length)
+      ) {
         return res
           .status(403)
           .json({ error: "Only Admin and Sales can set fitting charges" });
       }
+      // The labour total follows the services picked (each at its own price).
+      if (validatedData.services.length)
+        validatedData.fittingCharge = validatedData.services.reduce((n, x) => n + x.charge, 0);
 
       // Check if customer exists
       const customer = await RegistrationCustomer.findById(
@@ -6475,7 +6530,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           vehiclePhoto: vehicle.vehiclePhoto,
           isNewVehicle: vehicle.isNewVehicle,
           chassisNumber: vehicle.chassisNumber,
-          ...(canSeeMoney(req) ? { fittingCharge: vehicle.fittingCharge } : {}),
+          ...(canSeeMoney(req) ? { fittingCharge: vehicle.fittingCharge, services: vehicle.services } : {}),
           selectedParts: vehicle.selectedParts,
           warrantyCards: vehicle.warrantyCards,
           createdAt: vehicle.createdAt,
@@ -6518,11 +6573,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
           customerId: req.params.id,
         });
 
-        if (!canSeeMoney(req) && Number(validatedData.fittingCharge || 0) > 0) {
+        if (
+          !canSeeMoney(req) &&
+          (Number(validatedData.fittingCharge || 0) > 0 || validatedData.services.length)
+        ) {
           return res
             .status(403)
             .json({ error: "Only Admin and Sales can set fitting charges" });
         }
+        if (validatedData.services.length)
+          validatedData.fittingCharge = validatedData.services.reduce((n, x) => n + x.charge, 0);
 
         if (validatedData.isNewVehicle && !validatedData.chassisNumber) {
           return res
@@ -6581,6 +6641,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             status: "inquired",
             handlerIds: [],
             fittingCharge: vehicle.fittingCharge || 0,
+            services: vehicle.services || [],
             notes: "Auto-created from post-registration vehicle add",
           });
         }
@@ -6599,7 +6660,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           vehiclePhoto: vehicle.vehiclePhoto,
           isNewVehicle: vehicle.isNewVehicle,
           chassisNumber: vehicle.chassisNumber,
-          ...(canSeeMoney(req) ? { fittingCharge: vehicle.fittingCharge } : {}),
+          ...(canSeeMoney(req) ? { fittingCharge: vehicle.fittingCharge, services: vehicle.services } : {}),
           selectedParts: vehicle.selectedParts,
           warrantyCards: vehicle.warrantyCards,
           createdAt: vehicle.createdAt,
@@ -6647,6 +6708,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             status: "inquired",
             handlerIds: [],
             fittingCharge: vehicle.fittingCharge || 0,
+            services: vehicle.services || [],
             notes: "Auto-created from customer registration",
           });
         }
@@ -6737,7 +6799,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           vehiclePhoto: v.vehiclePhoto,
           isNewVehicle: v.isNewVehicle,
           chassisNumber: v.chassisNumber,
-          ...(canSeeMoney(req) ? { fittingCharge: v.fittingCharge } : {}),
+          ...(canSeeMoney(req) ? { fittingCharge: v.fittingCharge, services: v.services } : {}),
           selectedParts: v.selectedParts,
           createdAt: v.createdAt,
         })),
@@ -6810,7 +6872,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           vehiclePhoto: v.vehiclePhoto,
           isNewVehicle: v.isNewVehicle,
           chassisNumber: v.chassisNumber,
-          ...(canSeeMoney(req) ? { fittingCharge: v.fittingCharge } : {}),
+          ...(canSeeMoney(req) ? { fittingCharge: v.fittingCharge, services: v.services } : {}),
           selectedParts: v.selectedParts,
           warrantyCards: v.warrantyCards,
           createdAt: v.createdAt,
@@ -6842,7 +6904,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           vehiclePhoto: v.vehiclePhoto,
           isNewVehicle: v.isNewVehicle,
           chassisNumber: v.chassisNumber,
-          ...(canSeeMoney(req) ? { fittingCharge: v.fittingCharge } : {}),
+          ...(canSeeMoney(req) ? { fittingCharge: v.fittingCharge, services: v.services } : {}),
           selectedParts: v.selectedParts,
           warrantyCards: v.warrantyCards,
           createdAt: v.createdAt,
@@ -6892,6 +6954,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       if (!canSeeMoney(req)) {
         delete updateData.fittingCharge;
+        delete updateData.services;
+      } else if (Array.isArray(updateData.services)) {
+        updateData.services = updateData.services
+          .filter((x: any) => String(x?.name || "").trim())
+          .map((x: any) => ({ name: String(x.name).trim(), charge: Math.max(0, Number(x.charge) || 0) }));
+        updateData.fittingCharge = updateData.services.reduce((n: number, x: any) => n + x.charge, 0);
       } else if ("fittingCharge" in updateData) {
         updateData.fittingCharge = Math.max(
           0,
@@ -6921,7 +6989,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         vehiclePhoto: vehicle.vehiclePhoto,
         isNewVehicle: vehicle.isNewVehicle,
         chassisNumber: vehicle.chassisNumber,
-        ...(canSeeMoney(req) ? { fittingCharge: vehicle.fittingCharge } : {}),
+        ...(canSeeMoney(req) ? { fittingCharge: vehicle.fittingCharge, services: vehicle.services } : {}),
         selectedParts: vehicle.selectedParts,
         warrantyCards: vehicle.warrantyCards,
         createdAt: vehicle.createdAt,
@@ -7452,57 +7520,74 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         const {
           serviceVisitId,
+          customerId,
           items,
           couponCode,
           discountPercent,
+          discountAmount: discountRupees,
           taxRate = 18,
           notes,
           terms,
         } = req.body;
 
-        // Fetch service visit
-        const serviceVisit =
-          await ServiceVisit.findById(serviceVisitId).populate("customerId");
-        if (!serviceVisit) {
-          return res.status(404).json({ error: "Service visit not found" });
-        }
+        // A job invoice comes from a completed service visit. A counter sale
+        // (small purchase, no service) comes straight from the registered customer.
+        let serviceVisit: any = null;
+        let customer: any;
+        let serviceVehicle: any = null;
+        if (serviceVisitId) {
+          serviceVisit =
+            await ServiceVisit.findById(serviceVisitId).populate("customerId");
+          if (!serviceVisit) {
+            return res.status(404).json({ error: "Service visit not found" });
+          }
+          if (!serviceVisit.customerId) {
+            return res
+              .status(400)
+              .json({ error: "Service visit has no associated customer" });
+          }
+          if (serviceVisit.status !== "completed") {
+            return res.status(400).json({
+              error: "Can only generate invoice for completed service visits",
+            });
+          }
 
-        if (!serviceVisit.customerId) {
-          return res
-            .status(400)
-            .json({ error: "Service visit has no associated customer" });
-        }
+          // One live invoice per job: the visit may already be billed directly or
+          // through its converted quotation.
+          const existingInvoice = await findLiveVisitInvoice(serviceVisit);
+          if (existingInvoice) {
+            return res.status(409).json({
+              error: `This service visit is already billed on invoice ${existingInvoice.invoiceNumber}`,
+              invoiceId: existingInvoice._id,
+            });
+          }
 
-        if (serviceVisit.status !== "completed") {
-          return res.status(400).json({
-            error: "Can only generate invoice for completed service visits",
-          });
-        }
-
-        // One live invoice per job: the visit may already be billed directly or
-        // through its converted quotation.
-        const existingInvoice = await findLiveVisitInvoice(serviceVisit);
-        if (existingInvoice) {
-          return res.status(409).json({
-            error: `This service visit is already billed on invoice ${existingInvoice.invoiceNumber}`,
-            invoiceId: existingInvoice._id,
-          });
-        }
-
-        // Fetch only the specific vehicle for this service visit
-        const customer = serviceVisit.customerId as any;
-        const serviceVehicle = (await RegistrationVehicle.findOne({
-          customerId: customer._id.toString(),
-          $or: [
-            { vehicleId: serviceVisit.vehicleReg },
-            { vehicleNumber: serviceVisit.vehicleReg },
-          ],
-        }).lean()) as any;
-
-        if (!serviceVehicle) {
-          return res
-            .status(404)
-            .json({ error: "Vehicle not found for this service visit" });
+          // Fetch only the specific vehicle for this service visit
+          customer = serviceVisit.customerId;
+          serviceVehicle = (await RegistrationVehicle.findOne({
+            customerId: customer._id.toString(),
+            $or: [
+              { vehicleId: serviceVisit.vehicleReg },
+              { vehicleNumber: serviceVisit.vehicleReg },
+            ],
+          }).lean()) as any;
+          if (!serviceVehicle) {
+            return res
+              .status(404)
+              .json({ error: "Vehicle not found for this service visit" });
+          }
+        } else {
+          customer = /^[0-9a-f]{24}$/i.test(customerId || "")
+            ? await RegistrationCustomer.findById(customerId)
+            : null;
+          if (!customer) {
+            return res.status(404).json({ error: "Customer not found" });
+          }
+          // Print the vehicle only when the customer has exactly one.
+          const owned = (await RegistrationVehicle.find({
+            customerId: customer._id.toString(),
+          }).lean()) as any[];
+          if (owned.length === 1) serviceVehicle = owned[0];
         }
 
         await validateInvoiceStock(items);
@@ -7550,11 +7635,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Build vehicle details array with only the service vehicle
         // Extract partIds from selectedParts (which may be objects with {partId, quantity} or strings)
         const normalizedParts = normalizeSelectedParts(
-          serviceVehicle.selectedParts,
+          serviceVehicle?.selectedParts,
         );
         const partIds = normalizedParts.map((p) => p.partId);
 
-        const vehicleDetails = [
+        const vehicleDetails = !serviceVehicle
+          ? []
+          : [
           {
             vehicleId: serviceVehicle.vehicleId,
             vehicleNumber: serviceVehicle.vehicleNumber,
@@ -7620,6 +7707,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
           discountValue = percent;
         }
 
+        // Bill-total discount as a rupee amount (e.g. 200 off): same rules as the percent.
+        const rupeesOff = Number(discountRupees) || 0;
+        if (rupeesOff > 0) {
+          if (!DISCOUNT_ROLES.includes(userRole)) {
+            return res
+              .status(403)
+              .json({ error: "Only the cashier can give a discount" });
+          }
+          if (percent > 0 || discountAmount > 0) {
+            return res.status(400).json({
+              error: "Give the discount as a percent or an amount, not both",
+            });
+          }
+          if (rupeesOff > subtotal) {
+            return res
+              .status(400)
+              .json({ error: "Discount cannot be more than the bill total" });
+          }
+          discountAmount = Math.round(rupeesOff * 100) / 100;
+          discountType = "fixed";
+          discountValue = discountAmount;
+        }
+
         // Calculate total (tax is already included in item totals via per-item GST)
         const { totalAmount, roundOff } = roundInvoiceTotal(
           subtotal - discountAmount,
@@ -7630,7 +7740,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // handlers. Both come from the system, never from the request.
         const salesPersonName = customer.registeredBy || undefined;
         const handlers: any[] = await User.find({
-          _id: { $in: serviceVisit.handlerIds || [] },
+          _id: { $in: serviceVisit?.handlerIds || [] },
         })
           .select("name")
           .lean();
@@ -7652,7 +7762,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           serviceVisitId,
           ...ownershipFields(
             await resolveTrustedOwnership(req as any, [
-              (serviceVisit.customerId as any)?.companyId,
+              customer?.companyId,
             ]),
           ),
           customerId: customer._id,
@@ -7688,14 +7798,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
           throw stockError;
         }
 
-        serviceVisit.invoiceId = invoice._id;
-        serviceVisit.invoiceNumber = invoice.invoiceNumber;
-        serviceVisit.invoiceDate = invoice.createdAt || new Date();
-        await serviceVisit.save();
+        if (serviceVisit) {
+          serviceVisit.invoiceId = invoice._id;
+          serviceVisit.invoiceNumber = invoice.invoiceNumber;
+          serviceVisit.invoiceDate = invoice.createdAt || new Date();
+          await serviceVisit.save();
+        }
 
         // The quotation behind this job is now billed; stop it being converted
         // into a second invoice.
-        if (serviceVisit.quotationId) {
+        if (serviceVisit?.quotationId) {
           await Quotation.updateOne(
             { _id: serviceVisit.quotationId, status: { $ne: "converted" } },
             {
@@ -7708,7 +7820,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             },
           );
         }
-        if (serviceVisit.inquiryId) {
+        if (serviceVisit?.inquiryId) {
           await Inquiry.updateOne(
             { _id: serviceVisit.inquiryId },
             { $set: { status: "converted" } },
@@ -7722,7 +7834,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             $push: {
               usageHistory: {
                 invoiceId: invoice._id,
-                customerId: serviceVisit.customerId._id,
+                customerId: customer._id,
                 discountApplied: discountAmount,
               },
             },
@@ -7736,7 +7848,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           action: "create",
           resource: "other",
           resourceId: invoice._id.toString(),
-          description: `Created invoice ${invoice.invoiceNumber} for ${customerDetails.fullName} - Vehicle: ${serviceVehicle.vehicleNumber}`,
+          description: `Created invoice ${invoice.invoiceNumber} for ${customerDetails.fullName} - Vehicle: ${serviceVehicle?.vehicleNumber || "none"}`,
           ipAddress: req.ip,
         });
 
@@ -8593,7 +8705,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             paymentMode: payment.paymentMode,
             transactionId: payment.transactionId,
             accountNumber:
-              String(payment.accountNumber || "").trim().slice(0, 40) || undefined,
+              String(payment.accountNumber || "").trim().slice(0, 60) || undefined,
+            transactionType:
+              String(payment.transactionType || "").trim().slice(0, 40) || undefined,
             notes,
             recordedBy: userId,
             transactionDate: new Date(),

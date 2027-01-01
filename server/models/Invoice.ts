@@ -38,6 +38,8 @@ const paymentEntrySchema = new mongoose.Schema(
     transactionId: { type: String },
     // Account / UPI ID the money landed in, so staff can verify it.
     accountNumber: { type: String },
+    // How it was paid: Google Pay, Paytm, PhonePe, NEFT, RTGS, IMPS or anything staff write.
+    transactionType: { type: String, trim: true },
     transactionDate: { type: Date, default: Date.now },
     notes: { type: String },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },

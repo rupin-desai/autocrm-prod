@@ -120,7 +120,7 @@ function ScanBox({ visitId, onDone }: { visitId: string; onDone: (v: any) => voi
         <ScanBarcode className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           className="pl-9"
-          placeholder="Scan item barcode to check or add"
+          placeholder="Scan item barcode to check it"
           value={code}
           onChange={(e) => setCode(e.target.value)}
           data-testid="input-scan-visit-item"
@@ -1058,9 +1058,12 @@ export default function ServiceVisits() {
                           totalAmount={(service.totalAmount || 0) + (service.fittingCharge || 0)}
                           showAmounts={canSeeMoney}
                           partsCount={service.partsUsed?.length || 0}
-                          partNames={(service.partsUsed || []).map(
-                            (p: any) => toServicePart(p).name,
-                          )}
+                          partNames={
+                            service.partsUsed?.length
+                              ? service.partsUsed.map((p: any) => toServicePart(p).name)
+                              : service.plannedParts || []
+                          }
+                          serviceNames={(service.services || []).map((x: any) => x.name)}
                           notes={service.notes}
                           onView={() => handleViewService(service)}
                           onEdit={() => handleEditService(service)}

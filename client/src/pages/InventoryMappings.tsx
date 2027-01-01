@@ -97,7 +97,7 @@ export default function InventoryMappings() {
                   <option value="">Not configured</option>
                   {options.map((ledger: any) => (
                     <option key={ledger._id} value={ledger._id}>
-                      {ledger.code} — {ledger.name} (
+                      {ledger.alias ? `${ledger.alias} — ` : ""}{ledger.name} (
                       {ledger.groupId?.name ||
                         ledger.groupId?.rootCategory ||
                         "group"}

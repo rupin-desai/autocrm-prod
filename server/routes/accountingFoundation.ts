@@ -104,7 +104,7 @@ function nextPeriodDate(year: number, month: number) {
   return new Date(Date.UTC(year, month + 1, 0));
 }
 
-async function createPeriods(companyId: string, financialYear: any) {
+export async function createPeriods(companyId: string, financialYear: any) {
   const start = new Date(financialYear.startDate);
   const year = start.getUTCFullYear();
   const documents = Array.from({ length: 12 }, (_, index) => {
