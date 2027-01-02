@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { AlertTriangle, Boxes, History, Loader2, Package, PackageX, Plus, Printer, ScanBarcode, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Boxes, Eye, History, Loader2, Package, PackageX, Plus, Printer, ScanBarcode, Search, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/DataTable";
 import { KPICard } from "@/components/KPICard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { printLabels } from "@/lib/barcodeLabel";
+import { LabelPreviewDialog } from "@/components/LabelPreviewDialog";
 
 type StockType = "IN" | "OUT";
 type CartLine = { product: any; quantity: string; override: boolean };
@@ -389,13 +390,24 @@ function PartsList({ products, categories, onHistory, initialStock }: { products
   const [category, setCategory] = useState("all");
   const [stockFilter, setStockFilter] = useState(initialStock);
   const [sort, setSort] = useState("name");
+  const [preview, setPreview] = useState<any>(null);
+  const missing = products.filter((p) => !String(p.barcode || "").trim()).length;
+  const { toast } = useToast();
+  const generate = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/barcode-inventory/generate-missing", {})).json(),
+    onSuccess: (r: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      toast({ title: `Barcodes created for ${r.assigned} parts` });
+    },
+    onError: (e: Error) => toast({ title: "Could not create barcodes", description: e.message, variant: "destructive" }),
+  });
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return products
       .filter((p) => category === "all" || p.category === category)
       .filter(stockFilters[stockFilter])
-      .filter((p) => !term || [p.productName, p.brand, p.barcode, p.category, ...(p.modelCompatibility || [])]
+      .filter((p) => !term || [p.productName, p.brand, p.barcode, p.productId, p.category, ...(p.modelCompatibility || [])]
         .some((v) => String(v || "").toLowerCase().includes(term)))
       .sort((a, b) => sort === "name"
         ? String(a.productName).localeCompare(String(b.productName))
@@ -439,11 +451,27 @@ function PartsList({ products, categories, onHistory, initialStock }: { products
           </Button>
         </div>
 
+        {missing > 0 && (
+          <Alert>
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>{missing} parts have no barcode yet</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center gap-3">
+              They cannot be labelled or scanned until they get one.
+              <Button size="sm" onClick={() => generate.mutate()} disabled={generate.isPending} data-testid="button-generate-barcodes">
+                {generate.isPending ? "Creating…" : `Create barcodes for ${missing} parts`}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <LabelPreviewDialog product={preview} onClose={() => setPreview(null)} onCloseAutoFocus={returnFocusToScanner} />
+
         <DataTable
           data={visible}
           itemsPerPage={25}
           columns={[
             { header: "Barcode", accessor: (p: any) => <span className="font-mono text-xs">{p.barcode || "-"}</span> },
+            { header: "Code", accessor: (p: any) => <span className="font-mono text-xs">{p.productId || "-"}</span> },
             { header: "Part", accessor: (p: any) => <div><div className="font-medium">{p.productName}</div><div className="text-xs text-muted-foreground">{p.brand}</div></div> },
             { header: "Category", accessor: "category" },
             { header: "Fits", accessor: (p: any) => <span className="text-xs">{(p.modelCompatibility || []).join(", ") || "-"}</span> },
@@ -452,7 +480,8 @@ function PartsList({ products, categories, onHistory, initialStock }: { products
               header: "",
               accessor: (p: any) => (
                 <div className="flex justify-end">
-                  <Button variant="ghost" size="icon" aria-label="Print label" onClick={() => printLabels([p])}><Printer className="h-4 w-4" /></Button>
+                  <Button variant="ghost" size="icon" aria-label="Preview label and test scan" disabled={!p.barcode} onClick={() => setPreview(p)}><Eye className="h-4 w-4" /></Button>
+                  <Button variant="ghost" size="icon" aria-label="Print label" disabled={!p.barcode} onClick={() => printLabels([p])}><Printer className="h-4 w-4" /></Button>
                   <Button variant="ghost" size="icon" aria-label="Movement history" onClick={() => onHistory(p)}><History className="h-4 w-4" /></Button>
                 </div>
               ),

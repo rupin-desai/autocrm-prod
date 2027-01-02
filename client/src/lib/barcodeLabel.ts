@@ -7,6 +7,7 @@ const LABEL_HEIGHT_MM = 40;
 
 type LabelProduct = {
   barcode?: string;
+  productId?: string; // the shop's own product code
   productName?: string;
   name?: string;
   mrp?: number;
@@ -26,8 +27,10 @@ export function labelsHtml(products: LabelProduct[]) {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       JsBarcode(svg, p.barcode!, { format: "CODE128", displayValue: false, margin: 0, height: 60, width: 2 });
       svg.setAttribute("preserveAspectRatio", "none");
+      const code = String(p.productId || "").trim();
       return `<div class="label">
-        <div class="top"><img src="${logo}" alt=""><div class="name">${esc(p.productName || p.name)}</div></div>
+        ${code ? `<div class="pcode">${esc(code)}</div>` : ""}
+        <div class="top"><img src="${logo}" alt=""><div class="name${code ? " coded" : ""}">${esc(p.productName || p.name)}</div></div>
         <div class="bottom">
           <div class="prices">
             ${Number(p.mrp) > 0 ? `<div class="tag">MRP</div><div class="amt">${rupees(p.mrp)}</div>` : ""}
@@ -43,20 +46,23 @@ export function labelsHtml(products: LabelProduct[]) {
     @page { size: ${LABEL_WIDTH_MM}mm ${LABEL_HEIGHT_MM}mm; margin: 0; }
     * { box-sizing: border-box; margin: 0; }
     body { font-family: Arial, sans-serif; color: #000; }
-    .label { width: ${LABEL_WIDTH_MM}mm; height: ${LABEL_HEIGHT_MM}mm; padding: 1.5mm 2mm; overflow: hidden;
+    .label { position: relative; width: ${LABEL_WIDTH_MM}mm; height: ${LABEL_HEIGHT_MM}mm; padding: 1.5mm 2mm; overflow: hidden;
       display: flex; flex-direction: column; gap: 1.5mm; page-break-after: always; }
     .top { display: flex; align-items: center; gap: 2mm; height: 14mm; border-bottom: 0.2mm solid #000; padding-bottom: 1mm; }
     .top img { height: 12mm; width: auto; flex: none; }
     .name { font-size: 9pt; font-weight: bold; line-height: 1.15; text-align: center; flex: 1;
       display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    /* Product code sits in the top-right corner; coded names leave room for it. */
+    .pcode { position: absolute; top: 0.6mm; right: 1.5mm; font-size: 6.5pt; font-weight: bold; font-family: monospace; max-width: 24mm; overflow: hidden; white-space: nowrap; }
+    .name.coded { padding-top: 2.2mm; font-size: 8pt; }
     .bottom { display: flex; gap: 2mm; flex: 1; min-height: 0; }
     .prices { width: 19mm; flex: none; border: 0.3mm solid #000; border-radius: 1mm; padding: 0.5mm; text-align: center; display: flex; flex-direction: column; justify-content: center; }
     .tag { background: #000; color: #fff; font-size: 6pt; font-weight: bold; padding: 0.2mm 0; }
     .amt { font-size: 10.5pt; font-weight: bold; margin-bottom: 0.6mm; white-space: nowrap; }
     .bars { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
     /* ~2mm quiet zone each side so scanners lock on */
-    svg { width: 29mm; height: 15mm; }
-    .code { font-size: 8pt; font-weight: bold; font-family: monospace; margin-top: 0.5mm; white-space: nowrap; }
+    svg { width: 29mm; height: 13.5mm; }
+    .code { font-size: 8pt; font-weight: bold; font-family: monospace; margin-top: 2mm; white-space: nowrap; }
   </style></head><body>${labels.join("")}</body></html>`;
 }
 

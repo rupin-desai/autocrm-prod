@@ -1604,6 +1604,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             { brand: regex },
             { model: regex },
             { barcode: regex },
+            { productId: regex },
           ];
 
           const products = await Product.find(query)
@@ -3677,10 +3678,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     requirePermission("inventory", "read"),
     async (req, res) => {
       try {
+        // Product images are inline data (up to ~800 KB each): leaving them in made this response tens of MB and the page never loaded.
         const transactions = await InventoryTransaction.find()
-          .populate("productId")
-          .populate("userId")
-          .sort({ date: -1 });
+          .populate("productId", "-images -purchaseRate")
+          .populate("userId", "name email role")
+          .sort({ date: -1 })
+          .limit(1000);
         res.json(transactions);
       } catch (error) {
         res.status(500).json({ error: "Failed to fetch transactions" });
@@ -3865,11 +3868,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     async (req, res) => {
       try {
         const returns = await ProductReturn.find()
-          .populate("productId")
+          .populate("productId", "-images -purchaseRate")
           .populate("customerId")
           .populate("orderId")
-          .populate("processedBy")
-          .sort({ returnDate: -1 });
+          .populate("processedBy", "name email role")
+          .sort({ returnDate: -1 })
+          .limit(1000);
         res.json(returns);
       } catch (error) {
         res.status(500).json({ error: "Failed to fetch product returns" });

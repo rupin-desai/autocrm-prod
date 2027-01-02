@@ -507,7 +507,7 @@ export default function Products() {
         const productsData = jsonData.map((row: any) => ({
           brand: row.brand || row.Brand,
           model: row.model || row.Model || "",
-          productId: row.productId || row.ProductId || row.product_id || "",
+          productId: row.productCode || row.ProductCode || row.product_code || row.productId || row.ProductId || row.product_id || "",
           productName:
             row.productName || row.ProductName || row.product_name || "",
           category: row.category || row.Category || "",
@@ -983,7 +983,7 @@ export default function Products() {
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="productId">Product ID (Optional)</Label>
+          <Label htmlFor="productId">Product Code (your own code, optional)</Label>
           <Input
             id="productId"
             value={formData.productId}
@@ -991,7 +991,7 @@ export default function Products() {
               setFormData({ ...formData, productId: e.target.value })
             }
             data-testid="input-product-id"
-            placeholder="e.g., SKU-12345"
+            placeholder="e.g., LKZZ0015500"
           />
         </div>
       </div>
@@ -1680,7 +1680,7 @@ export default function Products() {
                       )}
                       {product.productId && (
                         <p className="text-xs text-muted-foreground mt-1">
-                          ID: {product.productId}
+                          Code: {product.productId}
                         </p>
                       )}
                     </div>

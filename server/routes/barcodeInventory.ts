@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { Product, moveStock } from '../models/Product';
+import { Product, moveStock, nextProductBarcode } from '../models/Product';
 import { InventoryTransaction } from '../models/InventoryTransaction';
 import { requireAuth, requirePermission } from '../middleware';
 import { checkAndNotifyLowStock } from '../utils/notifications';
@@ -23,6 +23,28 @@ const stockCartSchema = z.object({
 });
 
 export function registerBarcodeInventoryRoutes(app: Express) {
+  // Gives every product that has no barcode its own MAW code, oldest first. Only fills blanks, so it is safe to repeat.
+  app.post('/api/barcode-inventory/generate-missing', requireAuth, requirePermission('inventory', 'create'), async (req, res) => {
+    try {
+      const blank = { $or: [{ barcode: { $exists: false } }, { barcode: null }, { barcode: /^\s*$/ }] };
+      const products: any[] = await Product.find(blank, { _id: 1 }).sort({ createdAt: 1 }).lean();
+      // updateOne, not save: legacy records may fail validation.
+      for (const product of products) {
+        let code = await nextProductBarcode();
+        while (await Product.exists({ barcode: code })) code = await nextProductBarcode(); // counter behind existing codes
+        await Product.updateOne({ _id: product._id }, { barcode: code });
+      }
+      const user = sessionUser(req);
+      await logActivity({
+        userId: user.userId, userName: user.userName, userRole: user.userRole, action: 'update', resource: 'product',
+        description: `Generated barcodes for ${products.length} product(s)`, ipAddress: req.ip,
+      });
+      res.json({ assigned: products.length });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to generate barcodes');
+    }
+  });
+
   app.post('/api/barcode-inventory/stock', requireAuth, requirePermission('inventory', 'create'), async (req, res) => {
     try {
       const { type, reference, items } = stockCartSchema.parse(req.body);
